@@ -42,22 +42,19 @@ public class PluginManifestTests
     }
 
     /// <summary>
-    /// The webhook is declared as a callback route with no permission and no streaming, the manifest promises the
-    /// endpoints capability, and the gateway implements the interface that promise means.
+    /// The manifest declares no routes and no capabilities, and the gateway implements no endpoint interface: the SDK gives a
+    /// callback no way to settle a payment, so settlement is the host's polling of the status.
     /// </summary>
     [Fact]
-    public void Manifest_DeclaresTheWebhookAsACallbackRoute()
+    public void Manifest_DeclaresNoRoutesAndNoCapabilities()
     {
         var manifest = Load();
 
-        Assert.Equal(new[] { PluginCapabilities.Endpoints }, manifest.Capabilities.ToArray());
-        var route = Assert.Single(manifest.Api.Callbacks);
-        Assert.Equal(PluginRouteMethod.Post, route.Method);
-        Assert.Equal(RazorpayPaymentGateway.WebhookRoute, route.Path);
-        Assert.Empty(manifest.Api.CallbackProblems());
+        Assert.Empty(manifest.Capabilities);
+        Assert.Empty(manifest.Api.Callbacks);
         Assert.Empty(manifest.Api.Client);
         Assert.Empty(manifest.Api.Admin);
-        Assert.True(typeof(IPluginEndpoints).IsAssignableFrom(typeof(RazorpayPaymentGateway)));
+        Assert.False(typeof(IPluginEndpoints).IsAssignableFrom(typeof(RazorpayPaymentGateway)));
     }
 
     /// <summary>The gateway does not claim the cancel capability: a payment link nobody pays lapses on its own.</summary>
@@ -97,7 +94,7 @@ public class PluginManifestTests
         Assert.Equal(Version.Parse(Load().Version), new Version(assemblyVersion.Major, assemblyVersion.Minor, assemblyVersion.Build));
     }
 
-    /// <summary>The settings are typed: the key id is text, both secrets are secrets, only the key pair is required, and the currency is a select defaulting to rupees.</summary>
+    /// <summary>The settings are typed: the key id is text, the key secret is a secret, only the key pair is required, and the currency is a select defaulting to rupees.</summary>
     [Fact]
     public void Manifest_DeclaresTypedSettings()
     {
@@ -107,8 +104,6 @@ public class PluginManifestTests
         Assert.True(settings[RazorpayConfigKeys.KeyId].Required);
         Assert.Equal(PluginSettingType.Secret, settings[RazorpayConfigKeys.KeySecret].Type);
         Assert.True(settings[RazorpayConfigKeys.KeySecret].Required);
-        Assert.Equal(PluginSettingType.Secret, settings[RazorpayConfigKeys.WebhookSecret].Type);
-        Assert.False(settings[RazorpayConfigKeys.WebhookSecret].Required);
         Assert.Equal(PluginSettingType.Select, settings[RazorpayConfigKeys.Currency].Type);
         Assert.Equal("INR", settings[RazorpayConfigKeys.Currency].Default);
     }
@@ -122,7 +117,6 @@ public class PluginManifestTests
         {
             RazorpayConfigKeys.KeyId,
             RazorpayConfigKeys.KeySecret,
-            RazorpayConfigKeys.WebhookSecret,
             RazorpayConfigKeys.Currency,
         }.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 

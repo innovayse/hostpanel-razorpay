@@ -6,6 +6,16 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.2]
+
+### Removed
+
+- The webhook endpoint, the `endpoints` capability, the `api.callbacks` route and the `webhook_secret` setting. A webhook only verified a signature and recorded event ids nothing read, so it was dead code: payments settle through the host's polling of `GetStatusAsync`. Settings saved under `webhook_secret` are ignored.
+
+### Fixed
+
+- Status words are read by exact member name only. A comma separated list, a number or a word with spaces was combined by `Enum.TryParse` into the value of another member, so a malformed word could read as a different status. Anything but letters and underscores now reads as unknown.
+
 ## [1.0.1]
 
 ### Changed

@@ -24,7 +24,6 @@ external plugin: a separate .NET class library that references only the publishe
 | Start a payment | `POST /v1/payment_links` | One full-amount link (`accept_partial` false, no reminders) tagged with the order number as `reference_id`, with the host's return address as `callback_url`. The payer is redirected to the link's `short_url`. Only a `razorpay.com` or `rzp.io` address is ever returned to the host. The return address must be an absolute `https` address. Razorpay has no idempotency key for creating a link; the host makes a new order number per attempt. An order number longer than Razorpay's 40 character reference limit is replaced by the start of its SHA-256 digest, never cut. |
 | Read the status | `GET /v1/payment_links/{id}` | Pending until the link is paid. A `paid` link with a `captured` payment is `Paid` with the payment id as transaction id and the payment's amount and currency, which the host compares with the invoice. `expired` and `cancelled` links are declined. |
 | Refund | `GET` link, `GET /v1/payments/{id}/refunds`, then `POST /v1/payments/{id}/refund` | Full or partial. Razorpay has no idempotency key for refunds, so the host's refund id is stored in the refund's `notes` (`hostpanelRefundId`). A retry first looks that id up among the payment's refunds and answers the first refund instead of making a second one. A `failed` or unknown refund is raised, never reported as done. A `pending` refund is accepted. |
-| Receive a webhook | none, checked locally | Delivered by the host to the plugin's callback route; see "Webhooks" below. |
 
 Status mapping: link `paid` with a captured payment is paid; `created`, `partially_paid` and every unknown status are
 pending; `expired` and `cancelled` are declined. A paid link whose payment was refunded in full is pending, not declined:
@@ -44,37 +43,13 @@ Configured on the Integrations page after installing the plugin.
 |---|---|---|---|
 | `key_id` | text | yes | Key id from the Razorpay dashboard. An id starting with `rzp_test_` uses test mode, `rzp_live_` uses live mode: Razorpay has one API host, and the key picks the mode. |
 | `key_secret` | secret | yes | Secret of the same key pair. Stored encrypted by the host and never logged. |
-| `webhook_secret` | secret | no | The secret entered when the webhook was added in the Razorpay dashboard; needed only to verify webhook deliveries. |
 | `currency` | select (12 currencies) | yes | The one currency the plugin charges in, default `INR`. The host offers Razorpay only for invoices in this currency. |
 
 Use test keys while testing and live keys in production; Razorpay issues separate keys for each.
 
-## Webhooks
+## Settlement
 
-The plugin declares one callback route in `plugin.json` (`api.callbacks`, with the `endpoints` capability) and receives it
-through `IPluginEndpoints`. In the Razorpay dashboard add a webhook with this URL, replacing the host name with your
-panel's, choose a secret and paste it into the `webhook_secret` setting, and subscribe it to `payment.authorized`,
-`payment.captured`, `payment.failed`, `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`,
-`refund.processed` and `refund.failed`:
-
-```text
-https://<your panel>/api/plugins/razorpay/callback/webhook
-```
-
-(`/api/plugins/{id}/callback/<path>`, with the plugin id `razorpay` and the path `/webhook`.)
-
-What the plugin does with a delivery:
-
-- It computes the HMAC SHA-256 of the unmodified body with the webhook secret and compares it, in constant time, with the
-  `X-Razorpay-Signature` header. A missing header, a different signature and a body changed after signing are rejections,
-  answered `400` as plain text that says nothing about why. With no `webhook_secret` saved every delivery is answered `400`.
-  The check is local, so it needs no call to Razorpay.
-- A verified event is a signed hint only, never a confirmation of payment. It is recorded once in the plugin store under the `X-Razorpay-Event-Id` header, with the event type and the
-  payment state it implies. A redelivery of the same event is answered `200` and changes nothing.
-- An event type the plugin does not act on, or one without a usable event id, is answered `200`, so Razorpay does not keep
-  retrying it.
-- The SDK gives a callback no way to settle a payment, so the webhook never decides a payment's state. Payments settle
-  through `GetStatusAsync`, which the host's reconciliation polls and which always reads Razorpay's own state.
+The plugin declares no webhook or callback route. Payments settle through `GetStatusAsync`, which the host's reconciliation polls and which always reads Razorpay's own state, so nothing needs to be added in the Razorpay dashboard.
 
 ## Refunds and cancelling
 
@@ -110,16 +85,16 @@ dotnet test Innovayse.Hostpanel.Plugins.Razorpay.sln -c Release
 
 The tests run against a fake HTTP handler that answers canned Razorpay JSON, so they need no network and no credentials.
 They cover the request bodies and headers, the redirect, the status mapping, refunds and their retry, authentication,
-configuration, webhook signature verification, the layer rules, and that `plugin.json` reads as the SDK manifest,
+configuration, the layer rules, and that `plugin.json` reads as the SDK manifest,
 names the entry point and declares exactly the settings the code reads.
 
 Layout:
 
 ```
 src/Innovayse.Hostpanel.Plugins.Razorpay/
-  Domain/            currencies, hosts, signatures, references, status words, link, payment and refund value types, webhook types, enums
+  Domain/            currencies, hosts, references, status words, link, payment and refund value types, enums
   Application/       RazorpayPaymentGateway (the entry point), status mapping, Interfaces/IRazorpayApi (the port)
-  Infrastructure/    RazorpayApiClient, request bodies, endpoints, Dtos/ (Razorpay JSON), Configuration/, Exceptions/, Webhooks/
+  Infrastructure/    RazorpayApiClient, request bodies, endpoints, Dtos/ (Razorpay JSON), Configuration/, Exceptions/
   plugin.json        the manifest shipped in the package
   assets/icon.svg    the plugin icon named by "icon" in plugin.json (plain SVG, no script or external reference)
 screenshots/         the cover and screenshots the marketplace shows (WebP, at most 2 MiB each), shipped in the package
@@ -185,8 +160,6 @@ with test keys before going live:
 - Razorpay answers `404`, or `400` with a description saying the id does not exist, when a payment link id is not known.
 - A payment link with a reference id that was already used is refused; the host's order numbers are unique per attempt.
 - The refund list returns the `notes` stored on a refund, as an object, or as an empty array when there are none.
-- A `payment_link.paid` event carries the link under `payload.payment_link.entity` and the payment under
-  `payload.payment.entity`.
 
 ## Brand assets
 
@@ -194,9 +167,9 @@ The Razorpay name and logo belong to their owner and are used here only to ident
 
 ## Security
 
-- The key secret and the webhook secret are `Secret` settings, kept out of logs, exception messages and `ToString`.
+- The key secret is a `Secret` setting, kept out of logs, exception messages and `ToString`.
 - Responses from Razorpay are never copied into errors: a failure carries the operation, the HTTP status, Razorpay's error
   code and its short reason only. Razorpay's free text description is not read.
 - Payment link and payment ids are escaped before they are put in a path.
-- A webhook without a valid signature is refused, and the signature is compared in constant time over the raw body bytes.
+- The plugin exposes no endpoint of its own, so nothing unsigned can reach it.
 - Report vulnerabilities privately to Innovayse; do not open a public issue with credentials in it.

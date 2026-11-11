@@ -12,8 +12,24 @@ public class RazorpayWireTests
     {
         Assert.Equal(RazorpayPaymentLinkStatus.PartiallyPaid, RazorpayWire.Parse("partially_paid", RazorpayPaymentLinkStatus.Unknown));
         Assert.Equal(RazorpayPaymentLinkStatus.Paid, RazorpayWire.Parse("PAID", RazorpayPaymentLinkStatus.Unknown));
-        Assert.Equal(RazorpayWebhookEventType.PaymentLinkPaid, RazorpayWire.Parse("payment_link.paid", RazorpayWebhookEventType.Unknown));
-        Assert.Equal(RazorpayWebhookEventType.PaymentCaptured, RazorpayWire.Parse("payment.captured", RazorpayWebhookEventType.Unknown));
+    }
+
+    /// <summary>
+    /// A comma separated list, a number or surrounding spaces are not read as a combination of members: <c>Created,Paid</c>
+    /// would add up to the value of <c>Cancelled</c>, and a status must never turn into another one that way.
+    /// </summary>
+    /// <param name="raw">The malformed word.</param>
+    [Theory]
+    [InlineData("Created,Paid")]
+    [InlineData("created, paid")]
+    [InlineData("4")]
+    [InlineData("0x4")]
+    [InlineData(" paid")]
+    [InlineData("paid ")]
+    [InlineData("pa id")]
+    public void Parse_AnswersTheFallbackForAWordThatIsNotOneMemberName(string raw)
+    {
+        Assert.Equal(RazorpayPaymentLinkStatus.Unknown, RazorpayWire.Parse(raw, RazorpayPaymentLinkStatus.Unknown));
     }
 
     /// <summary>An empty, numeric or unknown word answers the fallback.</summary>
