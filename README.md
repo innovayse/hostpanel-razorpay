@@ -190,7 +190,7 @@ with test keys before going live:
 
 ## Brand assets
 
-The Razorpay name and logo belong to their owner. They are used here only to identify the integration, unaltered: the plugin icon, the cover and the screenshots show the official logo taken from the Razorpay brand assets page, with the logo files from razorpay.com (https://razorpay.com/newsroom/brand-assets/).
+The Razorpay name and logo belong to their owner and are used here only to identify the integration, unaltered. Both files come from razorpay.com: `razorpay-glyph.svg` is the plugin icon, and `razorpay-logo.svg` is the logo on the cover and the screenshots. Razorpay's own brand page is https://razorpay.com/newsroom/brand-assets/. The cover and the screenshots show the logo on a white panel, and the icon sits on a white square with rounded corners, so the navy mark stays visible on a dark theme.
 
 ## Security
 
