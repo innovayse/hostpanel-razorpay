@@ -188,6 +188,10 @@ with test keys before going live:
 - A `payment_link.paid` event carries the link under `payload.payment_link.entity` and the payment under
   `payload.payment.entity`.
 
+## Brand assets
+
+The Razorpay name and logo belong to their owner. They are used here only to identify the integration, unaltered: the plugin icon, the cover and the screenshots show the official logo taken from the Razorpay brand assets page, with the logo files from razorpay.com (https://razorpay.com/newsroom/brand-assets/).
+
 ## Security
 
 - The key secret and the webhook secret are `Secret` settings, kept out of logs, exception messages and `ToString`.

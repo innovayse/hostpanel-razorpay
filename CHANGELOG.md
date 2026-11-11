@@ -6,6 +6,12 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1]
+
+### Changed
+
+- The plugin icon, the cover and the screenshots now show the official Razorpay logo from https://razorpay.com/newsroom/brand-assets/ instead of a drawn placeholder, unaltered and on a white panel.
+
 ## [1.0.0]
 
 The first release; the version in `plugin.json` and the project is 1.0.0, and the release tag is `v1.0.0`.
