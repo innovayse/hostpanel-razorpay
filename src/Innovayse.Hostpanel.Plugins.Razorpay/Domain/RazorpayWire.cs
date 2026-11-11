@@ -4,7 +4,8 @@ namespace Innovayse.Hostpanel.Plugins.Razorpay.Domain;
 internal static class RazorpayWire
 {
     /// <summary>
-    /// Reads a word such as <c>partially_paid</c> into the enum member named <c>PartiallyPaid</c>. A word that is empty, numeric or not a member answers
+    /// Reads a word such as <c>partially_paid</c> into the enum member named <c>PartiallyPaid</c>.
+    /// A word that is empty, holds anything but letters and underscores or is not a member answers
     /// <paramref name="unknown"/>, so a status Razorpay adds later never throws and never counts as success.
     /// </summary>
     /// <typeparam name="TEnum">The status enum.</typeparam>
@@ -19,8 +20,11 @@ internal static class RazorpayWire
             return unknown;
         }
 
-        var key = raw.Replace("_", string.Empty, StringComparison.Ordinal).Replace(".", string.Empty, StringComparison.Ordinal);
-        if (key.Length == 0 || char.IsDigit(key[0]))
+        var key = raw.Replace("_", string.Empty, StringComparison.Ordinal);
+
+        // Letters only: Enum.TryParse also reads a number, a comma separated list or surrounding spaces as a
+        // combination of members, and the combined value can be another defined member.
+        if (key.Length == 0 || !key.All(char.IsAsciiLetter))
         {
             return unknown;
         }
