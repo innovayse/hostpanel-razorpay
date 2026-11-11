@@ -14,9 +14,6 @@ internal sealed class GatewayHarness
     /// <summary>The key secret every harness is configured with; tests assert it never leaks.</summary>
     public const string KeySecret = "test-key-secret-VALUE";
 
-    /// <summary>The webhook secret every harness is configured with; tests assert it never leaks.</summary>
-    public const string WebhookSecret = "test-webhook-secret-VALUE";
-
     /// <summary>Initializes the harness.</summary>
     /// <param name="overrides">Settings to replace; a <see langword="null"/> value removes the setting.</param>
     public GatewayHarness(IReadOnlyDictionary<string, string?>? overrides = null)
@@ -25,7 +22,6 @@ internal sealed class GatewayHarness
         {
             [Key(RazorpayConfigKeys.KeyId)] = KeyId,
             [Key(RazorpayConfigKeys.KeySecret)] = KeySecret,
-            [Key(RazorpayConfigKeys.WebhookSecret)] = WebhookSecret,
             [Key(RazorpayConfigKeys.Currency)] = "INR",
         };
         foreach (var (name, value) in overrides ?? new Dictionary<string, string?>())

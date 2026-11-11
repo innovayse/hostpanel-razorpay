@@ -12,8 +12,6 @@ public class RazorpayWireTests
     {
         Assert.Equal(RazorpayPaymentLinkStatus.PartiallyPaid, RazorpayWire.Parse("partially_paid", RazorpayPaymentLinkStatus.Unknown));
         Assert.Equal(RazorpayPaymentLinkStatus.Paid, RazorpayWire.Parse("PAID", RazorpayPaymentLinkStatus.Unknown));
-        Assert.Equal(RazorpayWebhookEventType.PaymentLinkPaid, RazorpayWire.Parse("payment_link.paid", RazorpayWebhookEventType.Unknown));
-        Assert.Equal(RazorpayWebhookEventType.PaymentCaptured, RazorpayWire.Parse("payment.captured", RazorpayWebhookEventType.Unknown));
     }
 
     /// <summary>An empty, numeric or unknown word answers the fallback.</summary>

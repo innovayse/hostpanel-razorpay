@@ -54,17 +54,4 @@ public class RazorpayConfigurationTests
         Assert.DoesNotContain(GatewayHarness.KeySecret, failure.Message, StringComparison.Ordinal);
         Assert.Empty(harness.Handler.Requests);
     }
-
-    /// <summary>The webhook secret is optional for payments: a gateway without one still creates payments.</summary>
-    /// <returns>A task that completes when the assertions have run.</returns>
-    [Fact]
-    public async Task CreatePaymentAsync_DoesNotNeedTheWebhookSecret()
-    {
-        var harness = new GatewayHarness(With(RazorpayConfigKeys.WebhookSecret, null));
-        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
-
-        var session = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
-
-        Assert.Equal(RazorpaySamples.LinkId, session.GatewayOrderId);
-    }
 }

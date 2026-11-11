@@ -6,6 +6,12 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.2]
+
+### Removed
+
+- The webhook endpoint, the `endpoints` capability, the `api.callbacks` route and the `webhook_secret` setting. A webhook only verified a signature and recorded event ids nothing read, so it was dead code: payments settle through the host's polling of `GetStatusAsync`. Settings saved under `webhook_secret` are ignored.
+
 ## [1.0.1]
 
 ### Changed

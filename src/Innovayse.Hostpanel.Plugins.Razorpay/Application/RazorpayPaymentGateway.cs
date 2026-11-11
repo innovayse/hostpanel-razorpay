@@ -1,16 +1,12 @@
-using System.Text;
 using Hostpanel.Sdk.Base;
-using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.Razorpay.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.Razorpay.Domain;
 using Innovayse.Hostpanel.Plugins.Razorpay.Domain.Enums;
-using Innovayse.Hostpanel.Plugins.Razorpay.Domain.Webhooks;
 using Innovayse.Hostpanel.Plugins.Razorpay.Infrastructure;
 using Innovayse.Hostpanel.Plugins.Razorpay.Infrastructure.Configuration;
 using Innovayse.Hostpanel.Plugins.Razorpay.Infrastructure.Exceptions;
-using Innovayse.Hostpanel.Plugins.Razorpay.Infrastructure.Webhooks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -19,39 +15,17 @@ namespace Innovayse.Hostpanel.Plugins.Razorpay.Application;
 /// <summary>
 /// Razorpay payment gateway plugin, published by Innovayse. A payment is a Razorpay payment link the payer pays on
 /// Razorpay's hosted page; the plugin reads the link's state when the host asks for the status after the payer returns, and
-/// refunds the captured payment on request. It also answers the Razorpay webhook the host forwards to the callback route
-/// declared in <c>plugin.json</c> (<see cref="IPluginEndpoints"/>). It does not implement <see cref="IPaymentCancelPlugin"/>:
-/// a link nobody pays lapses on Razorpay's side without a call. Configured from the admin Integrations page through the
+/// refunds the captured payment on request. It declares no callback route: payments settle through the host's polling of the
+/// status. It does not implement <see cref="IPaymentCancelPlugin"/>: a link nobody pays lapses on Razorpay's side without a call. Configured from the admin Integrations page through the
 /// <c>integration:razorpay:*</c> settings.
 /// </summary>
-public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPluginEndpoints
+public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "razorpay";
 
-    /// <summary>The callback path declared in <c>plugin.json</c> under <c>api.callbacks</c>; the host serves it at <c>/api/plugins/razorpay/callback/webhook</c>.</summary>
-    public const string WebhookRoute = "/webhook";
-
     /// <summary>The currency used until an administrator picks another, so a fresh install charges nothing unexpected.</summary>
     private const string DefaultCurrency = "INR";
-
-    /// <summary>The media type of every webhook answer: Razorpay reads only the status.</summary>
-    private const string TextPlain = "text/plain; charset=utf-8";
-
-    /// <summary>The acknowledgement body of an accepted delivery.</summary>
-    private const string Acknowledged = "OK";
-
-    /// <summary>The body of a delivery whose signature did not match; it names nothing about why, so it teaches a forger nothing.</summary>
-    private const string Refused = "Invalid signature";
-
-    /// <summary>The body answered when the plugin has no webhook secret and so can verify nothing.</summary>
-    private const string NotConfigured = "Webhook is not configured";
-
-    /// <summary>The prefix of the store key under which a seen event is recorded.</summary>
-    private const string EventKeyPrefix = "razorpay:event:";
-
-    /// <summary>The longest event id recorded: the store key, with its prefix, must stay within the store's 200 characters.</summary>
-    private const int MaxEventIdLength = 150;
 
     /// <summary>Structured logger, also passed through to the API client.</summary>
     private readonly ILogger<RazorpayPaymentGateway> _logger;
@@ -161,65 +135,6 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
         return await RefundCoreAsync(instruction.GatewayOrderId, instruction.AmountMinor, instruction.RefundId, true, ct);
     }
 
-    /// <inheritdoc/>
-    /// <remarks>
-    /// Checks the signature, drops an event already seen and answers the plain text acknowledgement Razorpay waits for: 200
-    /// for an accepted or repeated delivery, 400 for one whose signature did not match or when no webhook secret is saved.
-    /// The SDK gives a callback no way to settle a payment, so the event never decides a payment's state: payments settle
-    /// through <see cref="GetStatusAsync"/>, which the host's reconciliation polls and which always reads Razorpay's own state.
-    /// </remarks>
-    public async Task<PluginReply> HandleAsync(PluginCall call, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(call);
-
-        if (call.Area != PluginArea.Callback || call.Method != PluginRouteMethod.Post || call.Route != WebhookRoute)
-        {
-            // The host only forwards declared callback routes; this guards a call made some other way.
-            return PluginReply.Problem(404, "route_not_found");
-        }
-
-        var webhookSecret = GetConfig(RazorpayConfigKeys.WebhookSecret);
-        if (string.IsNullOrWhiteSpace(webhookSecret))
-        {
-            _logger.LogWarning("A Razorpay webhook arrived but webhook_secret is not set, so it cannot be verified");
-            return Text(400, NotConfigured);
-        }
-
-        // The signature covers the raw bytes, so they are checked as received and never decoded and encoded again.
-        var delivery = RazorpayWebhookDelivery.FromHeaders(FirstValues(call.Headers), call.Body);
-        if (!RazorpaySignatures.IsValidWebhook(webhookSecret, delivery.Body.Span, delivery.Signature))
-        {
-            _logger.LogWarning("A Razorpay webhook delivery failed signature verification and was ignored");
-            return Text(400, Refused);
-        }
-
-        // An event the plugin does not act on, or one without a usable id, is acknowledged and dropped: a non 2xx answer
-        // would only make Razorpay send it again.
-        var webhookEvent = RazorpayWebhookEventParser.Parse(delivery.Body, delivery.EventId);
-        if (webhookEvent?.Id is not { Length: > 0 and <= MaxEventIdLength } eventId
-            || webhookEvent.Type == RazorpayWebhookEventType.Unknown
-            || !eventId.All(IsStoreKeyCharacter))
-        {
-            return Text(200, Acknowledged);
-        }
-
-        var key = EventKeyPrefix + eventId;
-        if (await call.Store.GetAsync(key, ct) is not null)
-        {
-            _logger.LogInformation("Razorpay event {EventId} was delivered again and is ignored", eventId);
-            return Text(200, Acknowledged);
-        }
-
-        // Written only after the signature matched, so an unsigned request can never fill the plugin's store quota. The
-        // store has no compare and set, so two simultaneous deliveries may both pass the read; nothing here changes a
-        // payment, so the worst case is one extra log line.
-        await call.Store.SetAsync(key, $"{webhookEvent.Type};{webhookEvent.State};{webhookEvent.PaymentLinkId}", ct);
-        _logger.LogInformation(
-            "Razorpay event {EventId} verified: {EventType} implies {State} for payment link {PaymentLinkId}",
-            eventId, webhookEvent.Type, webhookEvent.State, webhookEvent.PaymentLinkId);
-        return Text(200, Acknowledged);
-    }
-
     /// <summary>Refunds the captured payment of a paid payment link.</summary>
     /// <param name="gatewayOrderId">The payment link id.</param>
     /// <param name="amountMinor">The amount in minor units.</param>
@@ -273,40 +188,6 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
         }
 
         return refund.Id;
-    }
-
-    /// <summary>Reduces the forwarded headers to one value per name, the way a delivery is read.</summary>
-    /// <param name="headers">The headers the host forwarded; a repeated name keeps its values in order.</param>
-    /// <returns>The first value of each header, matched without regard to the case of the name.</returns>
-    private static Dictionary<string, string> FirstValues(IReadOnlyDictionary<string, IReadOnlyList<string>> headers)
-    {
-        var first = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, values) in headers)
-        {
-            if (values.Count > 0)
-            {
-                first.TryAdd(name, values[0]);
-            }
-        }
-
-        return first;
-    }
-
-    /// <summary>Tells whether a character may appear in a plugin store key.</summary>
-    /// <param name="c">The character.</param>
-    /// <returns><see langword="true"/> for an ASCII letter or digit, or <c>.</c>, <c>-</c>, <c>_</c> or <c>:</c>.</returns>
-    private static bool IsStoreKeyCharacter(char c)
-    {
-        return char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_' or ':';
-    }
-
-    /// <summary>Builds a plain text answer.</summary>
-    /// <param name="status">The HTTP status.</param>
-    /// <param name="body">The text.</param>
-    /// <returns>The raw reply.</returns>
-    private static PluginReply Text(int status, string body)
-    {
-        return PluginReply.Raw(status, Encoding.UTF8.GetBytes(body), TextPlain);
     }
 
     /// <summary>
