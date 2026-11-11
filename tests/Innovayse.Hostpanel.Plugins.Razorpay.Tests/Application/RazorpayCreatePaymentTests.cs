@@ -1,0 +1,144 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Payment;
+using Innovayse.Hostpanel.Plugins.Razorpay.Infrastructure.Exceptions;
+using Innovayse.Hostpanel.Plugins.Razorpay.Tests.Support;
+
+namespace Innovayse.Hostpanel.Plugins.Razorpay.Tests.Application;
+
+/// <summary>Starting a payment: the payment link request, the redirect handed to the host, and what a refusal reveals.</summary>
+public class RazorpayCreatePaymentTests
+{
+    /// <summary>A valid instruction for 1250.00 rupees.</summary>
+    private static readonly PaymentInstruction Instruction =
+        new("INV-1001", 125000, "https://panel.example.com/return", "Hosting, one month", "en");
+
+    /// <summary>The link request carries the amount in minor units, the currency, the reference, the callback and no partial payment, with basic authentication.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_PostsAFullAmountPaymentLink()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+
+        var sent = Assert.Single(harness.Handler.Requests);
+        Assert.Equal("api.razorpay.com", sent.Host);
+        var expectedCredentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{GatewayHarness.KeyId}:{GatewayHarness.KeySecret}"));
+        Assert.Equal($"Basic {expectedCredentials}", sent.Headers["Authorization"]);
+        using var body = JsonDocument.Parse(sent.Body);
+        var root = body.RootElement;
+        Assert.Equal(125000, root.GetProperty("amount").GetInt64());
+        Assert.Equal("INR", root.GetProperty("currency").GetString());
+        Assert.False(root.GetProperty("accept_partial").GetBoolean());
+        Assert.Equal("INV-1001", root.GetProperty("reference_id").GetString());
+        Assert.Equal("https://panel.example.com/return", root.GetProperty("callback_url").GetString());
+        Assert.Equal("get", root.GetProperty("callback_method").GetString());
+        Assert.Equal("Hosting, one month", root.GetProperty("description").GetString());
+        Assert.False(root.GetProperty("reminder_enable").GetBoolean());
+    }
+
+    /// <summary>The host receives the link id as the gateway order id and the hosted page as the redirect.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_ReturnsTheLinkIdAndTheHostedPage()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        var session = await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+
+        Assert.Equal(RazorpaySamples.LinkId, session.GatewayOrderId);
+        Assert.Equal(RazorpaySamples.ShortUrl, session.RedirectUrl);
+    }
+
+    /// <summary>An order number longer than Razorpay's reference limit is sent as a 40 character digest, never cut.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_DigestsAnOrderNumberThatIsTooLongForAReference()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(Instruction with { OrderNumber = new string('9', 70) }, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
+        Assert.Equal(40, body.RootElement.GetProperty("reference_id").GetString()!.Length);
+    }
+
+    /// <summary>A description is optional: without one the request has none.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_OmitsAnEmptyDescription()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(Instruction with { Description = null }, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
+        Assert.False(body.RootElement.TryGetProperty("description", out _));
+    }
+
+    /// <summary>A return address that is not https is refused before anything is sent.</summary>
+    /// <param name="returnUrl">The return address.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData("http://panel.example.com/return")]
+    [InlineData("/return")]
+    [InlineData("")]
+    public async Task CreatePaymentAsync_RefusesAReturnAddressThatIsNotHttps(string returnUrl)
+    {
+        var harness = new GatewayHarness();
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => harness.Gateway.CreatePaymentAsync(Instruction with { ReturnUrl = returnUrl }, CancellationToken.None));
+
+        Assert.Empty(harness.Handler.Requests);
+    }
+
+    /// <summary>A payer is never sent to an address outside Razorpay, whatever the answer names.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_RefusesAForeignRedirectAddress()
+    {
+        var harness = new GatewayHarness();
+        var foreign = RazorpaySamples.Created.Replace(RazorpaySamples.ShortUrl, "https://evil.example.com/pay", StringComparison.Ordinal);
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, foreign);
+
+        await Assert.ThrowsAsync<RazorpayApiException>(() => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+    }
+
+    /// <summary>A refusal raises a typed exception that carries the status, code and reason, and repeats neither the body text nor a credential.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_ARefusalRevealsNeitherTheBodyNorACredential()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.BadRequest, RazorpaySamples.Error());
+
+        var failure = await Assert.ThrowsAsync<RazorpayApiException>(() => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+
+        Assert.Equal(400, failure.HttpStatus);
+        Assert.Equal("BAD_REQUEST_ERROR", failure.ErrorCode);
+        Assert.Equal("input_validation_failed", failure.Reason);
+        Assert.DoesNotContain(RazorpaySamples.LeakMarker, failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(GatewayHarness.KeySecret, failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(GatewayHarness.KeyId, failure.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>An answer that is not JSON is a failure of the call, not a crash.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_AnUnreadableAnswerIsATypedFailure()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, "<html>maintenance</html>");
+
+        var failure = await Assert.ThrowsAsync<RazorpayApiException>(() => harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None));
+
+        Assert.Equal(RazorpayApiException.TransportFailure, failure.HttpStatus);
+    }
+}
