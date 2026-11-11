@@ -4,7 +4,7 @@
   "name": "Razorpay",
   "version": "1.0.0",
   "author": "Innovayse",
-  "description": "Card, UPI, netbanking and wallet payments through Razorpay payment links, with refunds and webhook signature verification.",
+  "description": "Card, UPI, netbanking and wallet payments through Razorpay payment links, with refunds and signed webhook hints. Payments are settled by reading Razorpay's status.",
   "type": "Payment",
   "category": "Payment Gateways",
   "color": "#2b6cf6",
@@ -83,7 +83,7 @@
       "setting.keySecret": "Key secret",
       "setting.keySecret.help": "The secret of the same key pair. It is shown once in the Razorpay dashboard when the key is generated.",
       "setting.webhookSecret": "Webhook secret",
-      "setting.webhookSecret.help": "The secret you entered when you added the webhook in the Razorpay dashboard. Needed to verify the signature of a webhook delivery sent to /api/plugins/razorpay/callback/webhook.",
+      "setting.webhookSecret.help": "The secret you entered when you added the webhook in the Razorpay dashboard. Needed to verify the signature of a webhook delivery sent to /api/plugins/razorpay/callback/webhook. A webhook is only a signed hint: payments are settled by the panel reading Razorpay's status.",
       "setting.currency": "Currency",
       "setting.currency.help": "The one currency this plugin charges in. It must be enabled on your Razorpay account. Invoices in any other currency are not offered Razorpay."
     },
@@ -93,7 +93,7 @@
       "setting.keySecret": "Key secret",
       "setting.keySecret.help": "Секрет той же пары ключей. Razorpay показывает его один раз при создании ключа.",
       "setting.webhookSecret": "Секрет вебхука",
-      "setting.webhookSecret.help": "Секрет, который вы указали при добавлении вебхука в панели Razorpay. Нужен для проверки подписи доставки вебхука на /api/plugins/razorpay/callback/webhook.",
+      "setting.webhookSecret.help": "Секрет, который вы указали при добавлении вебхука в панели Razorpay. Нужен для проверки подписи доставки вебхука на /api/plugins/razorpay/callback/webhook. Вебхук лишь подписанная подсказка: платежи подтверждаются панелью по статусу из Razorpay.",
       "setting.currency": "Валюта",
       "setting.currency.help": "Единственная валюта, в которой плагин принимает платежи. Она должна быть включена в вашем аккаунте Razorpay. Счета в другой валюте не получают Razorpay."
     },
@@ -103,7 +103,7 @@
       "setting.keySecret": "Key secret",
       "setting.keySecret.help": "Նույն բանալու զույգի գաղտնիքը։ Razorpay-ը այն ցույց է տալիս մեկ անգամ՝ բանալին ստեղծելիս։",
       "setting.webhookSecret": "Webhook-ի գաղտնիք",
-      "setting.webhookSecret.help": "Այն գաղտնիքը, որը նշել եք Razorpay վահանակում webhook ավելացնելիս։ Պետք է /api/plugins/razorpay/callback/webhook հասցեին ուղարկված webhook-ի ստորագրությունը ստուգելու համար։",
+      "setting.webhookSecret.help": "Այն գաղտնիքը, որը նշել եք Razorpay վահանակում webhook ավելացնելիս։ Պետք է /api/plugins/razorpay/callback/webhook հասցեին ուղարկված webhook-ի ստորագրությունը ստուգելու համար։ Webhook-ը միայն ստորագրված ակնարկ է. վճարումները հաստատվում են՝ վահանակը կարդում է Razorpay-ի կարգավիճակը։",
       "setting.currency": "Արժույթ",
       "setting.currency.help": "Միակ արժույթը, որով plugin-ը վճարում է ընդունում։ Այն պետք է միացված լինի ձեր Razorpay հաշվում։ Այլ արժույթով հաշիվներին Razorpay չի առաջարկվում։"
     }

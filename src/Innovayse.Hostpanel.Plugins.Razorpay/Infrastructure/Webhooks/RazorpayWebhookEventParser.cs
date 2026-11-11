@@ -28,10 +28,10 @@ internal static class RazorpayWebhookEventParser
     private const string IdMember = "id";
 
     /// <summary>Parses an event body. Only call this for a delivery whose signature has matched.</summary>
-    /// <param name="body">The raw event body.</param>
+    /// <param name="body">The raw event body, UTF-8 JSON bytes.</param>
     /// <param name="eventId">The event id from the delivery header.</param>
     /// <returns>The event, or <see langword="null"/> when the body is not JSON or names no event.</returns>
-    public static RazorpayWebhookEvent? Parse(string body, string? eventId)
+    public static RazorpayWebhookEvent? Parse(ReadOnlyMemory<byte> body, string? eventId)
     {
         try
         {

@@ -5,7 +5,7 @@ namespace Innovayse.Hostpanel.Plugins.Razorpay.Domain.Enums;
 /// <see cref="RazorpayWire.Parse{TEnum}"/> from the dotted event name (<c>payment_link.paid</c> is
 /// <see cref="PaymentLinkPaid"/>). Values start at 1; 0 is not an event.
 /// </summary>
-public enum RazorpayWebhookEventType
+internal enum RazorpayWebhookEventType
 {
     /// <summary>An event this plugin does not act on; it is acknowledged and dropped.</summary>
     Unknown = 1,

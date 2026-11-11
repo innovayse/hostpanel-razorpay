@@ -29,8 +29,9 @@ external plugin: a separate .NET class library that references only the publishe
 Status mapping: link `paid` with a captured payment is paid; `created`, `partially_paid` and every unknown status are
 pending; `expired` and `cancelled` are declined. A paid link whose payment was refunded in full is pending, not declined:
 the SDK has no refunded state, and declined would tell the host the session is dead so another payment may open against
-money that was taken and returned. An unknown status can never count as paid. A link id Razorpay does not know (a fetch
-answered `400` or `404`) is declined; an outage is raised so the host asks again.
+money that was taken and returned. An unknown status can never count as paid. A link id Razorpay says it does not know (a `404`, or a `400` whose error says the id does not exist) is declined; every
+other failure, including any other `400`, is raised so the host asks again. A paid link whose payment reports no amount, a zero
+amount or an unknown currency stays pending, because the host skips its amount and currency check when they are missing.
 
 Amounts: the currencies offered all have two decimals in ISO 4217 and in Razorpay, so the host's minor units are exactly
 the amount Razorpay takes, with no conversion. A currency must be enabled on the Razorpay account before it can be charged.
@@ -42,7 +43,7 @@ Configured on the Integrations page after installing the plugin.
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `key_id` | text | yes | Key id from the Razorpay dashboard. An id starting with `rzp_test_` uses test mode, `rzp_live_` uses live mode: Razorpay has one API host, and the key picks the mode. |
-| `key_secret` | secret | yes | Secret of the same key pair. Stored encrypted by the host and never logged. It also signs the payment link return. |
+| `key_secret` | secret | yes | Secret of the same key pair. Stored encrypted by the host and never logged. |
 | `webhook_secret` | secret | no | The secret entered when the webhook was added in the Razorpay dashboard; needed only to verify webhook deliveries. |
 | `currency` | select (12 currencies) | yes | The one currency the plugin charges in, default `INR`. The host offers Razorpay only for invoices in this currency. |
 
@@ -68,24 +69,12 @@ What the plugin does with a delivery:
   `X-Razorpay-Signature` header. A missing header, a different signature and a body changed after signing are rejections,
   answered `400` as plain text that says nothing about why. With no `webhook_secret` saved every delivery is answered `400`.
   The check is local, so it needs no call to Razorpay.
-- A verified event is recorded once in the plugin store under the `X-Razorpay-Event-Id` header, with the event type and the
+- A verified event is a signed hint only, never a confirmation of payment. It is recorded once in the plugin store under the `X-Razorpay-Event-Id` header, with the event type and the
   payment state it implies. A redelivery of the same event is answered `200` and changes nothing.
 - An event type the plugin does not act on, or one without a usable event id, is answered `200`, so Razorpay does not keep
   retrying it.
 - The SDK gives a callback no way to settle a payment, so the webhook never decides a payment's state. Payments settle
   through `GetStatusAsync`, which the host's reconciliation polls and which always reads Razorpay's own state.
-
-`RazorpayPaymentGateway.HandleWebhook(RazorpayWebhookDelivery)` is the verification the endpoint uses; it returns the
-verification result and the parsed event (type, event id, payment id, payment link id and the payment state the event implies).
-
-## Return signature
-
-When the payer comes back from a payment link, Razorpay appends `razorpay_payment_link_id`,
-`razorpay_payment_link_reference_id`, `razorpay_payment_link_status`, `razorpay_payment_id` and `razorpay_signature` to the
-return address. `RazorpayPaymentGateway.VerifyReturn(RazorpayReturn)` checks that signature (the HMAC SHA-256 of
-`link id|reference|status|payment id` under the key secret) in constant time. A true answer proves Razorpay produced the
-parameters. It is still only a hint: the SDK gives a plugin no hook that receives the return address, so the host decides a
-payment through `GetStatusAsync`, never through the return parameters.
 
 ## Refunds and cancelling
 
@@ -121,7 +110,7 @@ dotnet test Innovayse.Hostpanel.Plugins.Razorpay.sln -c Release
 
 The tests run against a fake HTTP handler that answers canned Razorpay JSON, so they need no network and no credentials.
 They cover the request bodies and headers, the redirect, the status mapping, refunds and their retry, authentication,
-configuration, webhook and return signature verification, the layer rules, and that `plugin.json` reads as the SDK manifest,
+configuration, webhook signature verification, the layer rules, and that `plugin.json` reads as the SDK manifest,
 names the entry point and declares exactly the settings the code reads.
 
 Layout:
@@ -193,7 +182,7 @@ with test keys before going live:
 - The create answer carries a `short_url` on a `razorpay.com` or `rzp.io` host.
 - A fetched payment link lists its payments in `payments`, each with `payment_id`, `status` and `amount`, and a captured
   payment there has the status `captured`.
-- Razorpay answers `400` or `404` when a payment link id is not known.
+- Razorpay answers `404`, or `400` with a description saying the id does not exist, when a payment link id is not known.
 - A payment link with a reference id that was already used is refused; the host's order numbers are unique per attempt.
 - The refund list returns the `notes` stored on a refund, as an object, or as an empty array when there are none.
 - A `payment_link.paid` event carries the link under `payload.payment_link.entity` and the payment under
@@ -205,5 +194,5 @@ with test keys before going live:
 - Responses from Razorpay are never copied into errors: a failure carries the operation, the HTTP status, Razorpay's error
   code and its short reason only. Razorpay's free text description is not read.
 - Payment link and payment ids are escaped before they are put in a path.
-- A webhook or return without a valid signature is refused, and signatures are compared in constant time.
+- A webhook without a valid signature is refused, and the signature is compared in constant time over the raw body bytes.
 - Report vulnerabilities privately to Innovayse; do not open a public issue with credentials in it.

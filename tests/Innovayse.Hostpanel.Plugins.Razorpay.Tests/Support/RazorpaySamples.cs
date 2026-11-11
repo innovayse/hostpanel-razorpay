@@ -33,16 +33,17 @@ internal static class RazorpaySamples
     /// <summary>Builds a payment link answer.</summary>
     /// <param name="status">The link status word.</param>
     /// <param name="paymentStatus">The status of the one payment on the link, or <see langword="null"/> for a link with none (Razorpay writes <c>null</c>).</param>
-    /// <param name="amount">The amount of the payment in minor units.</param>
+    /// <param name="amount">The amount of the payment in minor units, or <see langword="null"/> for a payment that reports none.</param>
     /// <param name="currency">The alphabetic currency code of the link.</param>
     /// <returns>The JSON text.</returns>
-    public static string Link(string status, string? paymentStatus = null, long amount = 125000, string currency = "INR")
+    public static string Link(string status, string? paymentStatus = null, long? amount = 125000, string currency = "INR")
     {
+        var amountText = amount is { } value ? value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "null";
         var payments = paymentStatus is null
             ? "null"
-            : $$"""[{"payment_id":"{{PaymentId}}","plink_id":"{{LinkId}}","status":"{{paymentStatus}}","amount":{{amount}},"method":"upi"}]""";
+            : $$"""[{"payment_id":"{{PaymentId}}","plink_id":"{{LinkId}}","status":"{{paymentStatus}}","amount":{{amountText}},"method":"upi"}]""";
         return $$"""
-            {"id":"{{LinkId}}","status":"{{status}}","short_url":"{{ShortUrl}}","currency":"{{currency}}","amount":{{amount}},"payments":{{payments}} }
+            {"id":"{{LinkId}}","status":"{{status}}","short_url":"{{ShortUrl}}","currency":"{{currency}}","amount":{{amountText}},"payments":{{payments}} }
             """;
     }
 
@@ -68,10 +69,11 @@ internal static class RazorpaySamples
     /// <summary>Builds an error answer whose free text must never reach an exception message.</summary>
     /// <param name="code">The error code.</param>
     /// <param name="reason">The machine reason.</param>
+    /// <param name="description">The free text description.</param>
     /// <returns>The JSON text.</returns>
-    public static string Error(string code = "BAD_REQUEST_ERROR", string reason = "input_validation_failed")
+    public static string Error(string code = "BAD_REQUEST_ERROR", string reason = "input_validation_failed", string description = LeakMarker)
     {
-        return $$"""{"error":{"code":"{{code}}","description":"{{LeakMarker}}","reason":"{{reason}}","metadata":{} } }""";
+        return $$"""{"error":{"code":"{{code}}","description":"{{description}}","reason":"{{reason}}","metadata":{} } }""";
     }
 
     /// <summary>The text inside every error answer that no message may repeat.</summary>

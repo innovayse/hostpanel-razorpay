@@ -20,6 +20,5 @@ The first release; the version in `plugin.json` and the project is 1.0.0, and th
   returns the first refund instead of making a second one.
 - Webhook delivery verification with the `X-Razorpay-Signature` HMAC SHA-256 over the raw body, redelivery dropped, plain
   text `200` or `400`. The callback route is `/api/plugins/razorpay/callback/webhook`.
-- Check of the payment link return signature (`razorpay_signature`) with the key secret.
 - Typed settings: key id, key secret (secret), webhook secret (secret) and currency, with English, Russian and Armenian texts.
 - Unit tests over a fake HTTP handler, a layer architecture test, `ci.yml` and a signed `release.yml`.

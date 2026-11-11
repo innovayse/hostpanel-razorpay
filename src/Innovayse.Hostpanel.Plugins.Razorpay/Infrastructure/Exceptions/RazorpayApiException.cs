@@ -15,12 +15,14 @@ public sealed class RazorpayApiException : Exception
     /// <param name="httpStatus">The HTTP status, or <see cref="TransportFailure"/>.</param>
     /// <param name="errorCode">Razorpay's error code, or <see langword="null"/> when it gave none.</param>
     /// <param name="reason">Razorpay's short machine reason, or <see langword="null"/> when it gave none.</param>
+    /// <param name="isUnknownId">Whether Razorpay rejected the call because the id in it is invalid or not found.</param>
     /// <param name="innerException">The exception that caused the failure, if any.</param>
     public RazorpayApiException(
         string operation,
         int httpStatus,
         string? errorCode,
         string? reason,
+        bool isUnknownId = false,
         Exception? innerException = null)
         : base(BuildMessage(operation, httpStatus, errorCode, reason), innerException)
     {
@@ -28,6 +30,7 @@ public sealed class RazorpayApiException : Exception
         HttpStatus = httpStatus;
         ErrorCode = errorCode;
         Reason = reason;
+        IsUnknownId = isUnknownId;
     }
 
     /// <summary>Gets what was being done when the call failed.</summary>
@@ -41,6 +44,9 @@ public sealed class RazorpayApiException : Exception
 
     /// <summary>Gets Razorpay's short machine reason (for example <c>input_validation_failed</c>), or <see langword="null"/>.</summary>
     public string? Reason { get; }
+
+    /// <summary>Gets a value indicating whether Razorpay rejected the call because the id in it is invalid or not found.</summary>
+    public bool IsUnknownId { get; }
 
     /// <summary>Builds the message from the parts that are safe to show.</summary>
     /// <param name="operation">What was being done.</param>

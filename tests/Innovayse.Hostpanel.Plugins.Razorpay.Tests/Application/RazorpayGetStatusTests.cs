@@ -98,20 +98,54 @@ public class RazorpayGetStatusTests
         Assert.Equal("840", status.Currency);
     }
 
-    /// <summary>An id Razorpay rejects is declined, and the status is read with the credentials of the account.</summary>
-    /// <param name="httpStatus">The HTTP status Razorpay answers for an unknown id.</param>
+    /// <summary>A paid link whose payment reports no amount, a zero amount or a currency the plugin does not know is never paid, since the host would skip its check.</summary>
+    /// <param name="amount">The amount of the payment, or <see langword="null"/> for none.</param>
+    /// <param name="currency">The currency of the link.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Theory]
-    [InlineData(HttpStatusCode.BadRequest)]
-    [InlineData(HttpStatusCode.NotFound)]
-    public async Task GetStatusAsync_AnUnknownLinkIsDeclined(HttpStatusCode httpStatus)
+    [InlineData(null, "INR")]
+    [InlineData(0L, "INR")]
+    [InlineData(125000L, "XXX")]
+    public async Task GetStatusAsync_APaidLinkWithoutAUsableAmountOrCurrencyIsPending(long? amount, string currency)
     {
-        var harness = HarnessWith(httpStatus, RazorpaySamples.Error());
+        var harness = HarnessWith(HttpStatusCode.OK, RazorpaySamples.Link("paid", "captured", amount, currency));
+
+        var status = await harness.Gateway.GetStatusAsync(RazorpaySamples.LinkId, CancellationToken.None);
+
+        Assert.Equal(GatewayPaymentState.Pending, status.State);
+        Assert.Null(status.TransactionId);
+        Assert.Null(status.AmountMinor);
+        Assert.Null(status.Currency);
+    }
+
+    /// <summary>An id Razorpay says it does not know is declined, whether it answers 404 or a 400 that says so, and the status is read with the account's credentials.</summary>
+    /// <param name="httpStatus">The HTTP status Razorpay answers for an unknown id.</param>
+    /// <param name="description">The description in the error.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "The id provided does not exist")]
+    [InlineData(HttpStatusCode.NotFound, "The requested URL was not found on the server")]
+    public async Task GetStatusAsync_AnUnknownLinkIsDeclined(HttpStatusCode httpStatus, string description)
+    {
+        var harness = HarnessWith(httpStatus, RazorpaySamples.Error(description: description));
 
         var status = await harness.Gateway.GetStatusAsync(RazorpaySamples.LinkId, CancellationToken.None);
 
         Assert.Equal(GatewayPaymentState.Declined, status.State);
         Assert.NotNull(harness.Handler.Requests.Single().Headers["Authorization"]);
+    }
+
+    /// <summary>Any other 400 is not a decline: it is raised so the host asks again, since the link may well exist.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetStatusAsync_AnotherBadRequestIsRaised()
+    {
+        var harness = HarnessWith(HttpStatusCode.BadRequest, RazorpaySamples.Error(description: "Authentication failed"));
+
+        var failure = await Assert.ThrowsAsync<RazorpayApiException>(() => harness.Gateway.GetStatusAsync(RazorpaySamples.LinkId, CancellationToken.None));
+
+        Assert.False(failure.IsUnknownId);
+        Assert.Equal(400, failure.HttpStatus);
     }
 
     /// <summary>An outage is raised so the host asks again, instead of being reported as a decline.</summary>

@@ -21,6 +21,18 @@ internal sealed class RazorpayApiClient : IRazorpayApi
     /// <summary>The scheme of the account credentials.</summary>
     private const string BasicScheme = "Basic";
 
+    /// <summary>The HTTP status Razorpay answers for a path or id it does not serve.</summary>
+    private const int NotFoundStatus = 404;
+
+    /// <summary>The HTTP status Razorpay answers for a rejected request, which includes an id it cannot find.</summary>
+    private const int BadRequestStatus = 400;
+
+    /// <summary>
+    /// Phrases of Razorpay's error description that say the id in the call is invalid or unknown. The description is only
+    /// matched against these, never stored or repeated.
+    /// </summary>
+    private static readonly string[] UnknownIdPhrases = ["does not exist", "not found", "invalid id"];
+
     /// <summary>The longest one call to Razorpay may take before it counts as a transport failure.</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
@@ -120,16 +132,19 @@ internal sealed class RazorpayApiClient : IRazorpayApi
         {
             // Only the timeout fired: the caller did not cancel.
             _logger.LogWarning("Razorpay {Operation} timed out", operation);
-            throw new RazorpayApiException(operation, RazorpayApiException.TransportFailure, null, null, ex);
+            throw new RazorpayApiException(operation, RazorpayApiException.TransportFailure, null, null, innerException: ex);
         }
         catch (HttpRequestException ex)
         {
             _logger.LogWarning("Razorpay {Operation} could not reach Razorpay: {Reason}", operation, ex.GetType().Name);
-            throw new RazorpayApiException(operation, RazorpayApiException.TransportFailure, null, null, ex);
+            throw new RazorpayApiException(operation, RazorpayApiException.TransportFailure, null, null, innerException: ex);
         }
     }
 
-    /// <summary>Builds the exception for a failure answer, taking only the error code and reason from the body.</summary>
+    /// <summary>
+    /// Builds the exception for a failure answer. Only the error code and reason are kept; the free text description is read
+    /// solely to tell an unknown id from any other rejection.
+    /// </summary>
     /// <param name="operation">What was being done.</param>
     /// <param name="httpStatus">The HTTP status.</param>
     /// <param name="text">The response body text; read for the two safe fields and discarded.</param>
@@ -138,11 +153,15 @@ internal sealed class RazorpayApiClient : IRazorpayApi
     {
         string? code = null;
         string? reason = null;
+        var isUnknownId = httpStatus == NotFoundStatus;
         try
         {
             var error = JsonSerializer.Deserialize<RazorpayErrorWire>(text, JsonOptions)?.Error;
             code = error?.Code;
             reason = error?.Reason;
+            isUnknownId |= httpStatus == BadRequestStatus
+                && error?.Description is { } description
+                && UnknownIdPhrases.Any(p => description.Contains(p, StringComparison.OrdinalIgnoreCase));
         }
         catch (JsonException)
         {
@@ -155,7 +174,7 @@ internal sealed class RazorpayApiClient : IRazorpayApi
             httpStatus,
             code,
             reason);
-        return new RazorpayApiException(operation, httpStatus, code, reason);
+        return new RazorpayApiException(operation, httpStatus, code, reason, isUnknownId);
     }
 
     /// <summary>Reads a success body into a wire record.</summary>
@@ -174,7 +193,7 @@ internal sealed class RazorpayApiClient : IRazorpayApi
         }
         catch (JsonException ex)
         {
-            throw new RazorpayApiException(operation, RazorpayApiException.TransportFailure, null, null, ex);
+            throw new RazorpayApiException(operation, RazorpayApiException.TransportFailure, null, null, innerException: ex);
         }
     }
 }

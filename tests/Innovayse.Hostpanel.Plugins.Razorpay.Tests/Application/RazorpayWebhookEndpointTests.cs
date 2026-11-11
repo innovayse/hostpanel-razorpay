@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
-using Innovayse.Hostpanel.Plugins.Razorpay.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Razorpay.Domain.Webhooks;
 using Innovayse.Hostpanel.Plugins.Razorpay.Tests.Support;
 
@@ -217,28 +216,39 @@ public class RazorpayWebhookEndpointTests
         Assert.Equal(404, reply.Status);
     }
 
-    /// <summary>The verification used by the endpoint reports the parsed event for a genuine delivery and none for a forged one.</summary>
+    /// <summary>A signed body that is not valid UTF-8 passes the signature check, because the check runs over the raw bytes, and is then acknowledged and dropped as no event.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]
-    public void HandleWebhook_ReturnsTheEventOnlyWhenTheSignatureMatches()
+    public async Task HandleAsync_ChecksTheRawBytesOfTheBody()
     {
         var harness = new GatewayHarness();
+        byte[] raw = [0x7B, 0xFF, 0xFE, 0x7D];
+        var signature = Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(GatewayHarness.WebhookSecret), raw)).ToLowerInvariant();
+        var template = CallWith(PaidEvent, signature);
+        var rawCall = new PluginCall
+        {
+            Area = template.Area,
+            Method = template.Method,
+            Route = template.Route,
+            Language = template.Language,
+            Caller = template.Caller,
+            Host = template.Host,
+            Store = template.Store,
+            Headers = template.Headers,
+            Body = raw,
+        };
 
-        var genuine = harness.Gateway.HandleWebhook(new RazorpayWebhookDelivery(Sign(PaidEvent), EventId, PaidEvent));
-        var forged = harness.Gateway.HandleWebhook(new RazorpayWebhookDelivery(Sign(PaidEvent, "other"), EventId, PaidEvent));
+        var reply = await harness.Gateway.HandleAsync(rawCall, CancellationToken.None);
 
-        Assert.True(genuine.Verified);
-        Assert.Equal(RazorpayWebhookEventType.PaymentLinkPaid, genuine.Event!.Type);
-        Assert.Equal(RazorpaySamples.PaymentId, genuine.Event.PaymentId);
-        Assert.Equal(GatewayPaymentState.Paid, genuine.Event.State);
-        Assert.False(forged.Verified);
-        Assert.Null(forged.Event);
+        Assert.Equal(200, reply.Status);
+        Assert.Equal(0, _store.Writes);
     }
 
     /// <summary>A delivery's text form hides its signature and its body.</summary>
     [Fact]
     public void Delivery_ToStringHidesTheSignatureAndTheBody()
     {
-        var text = new RazorpayWebhookDelivery("secret-signature", EventId, PaidEvent).ToString();
+        var text = new RazorpayWebhookDelivery("secret-signature", EventId, Encoding.UTF8.GetBytes(PaidEvent)).ToString();
 
         Assert.DoesNotContain("secret-signature", text, StringComparison.Ordinal);
         Assert.DoesNotContain("payment_link", text, StringComparison.Ordinal);

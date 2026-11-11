@@ -1,3 +1,4 @@
+using System.Text;
 using Hostpanel.Sdk.Plugins.Enums;
 using Innovayse.Hostpanel.Plugins.Razorpay.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Razorpay.Infrastructure.Webhooks;
@@ -23,7 +24,7 @@ public class RazorpayWebhookEventParserTests
     [InlineData("order.paid", RazorpayWebhookEventType.Unknown, null)]
     public void Parse_MapsTheEventTypeAndItsState(string name, RazorpayWebhookEventType type, GatewayPaymentState? state)
     {
-        var parsed = RazorpayWebhookEventParser.Parse($"{{\"event\":\"{name}\"}}", "evt_1");
+        var parsed = RazorpayWebhookEventParser.Parse(Encoding.UTF8.GetBytes($"{{\"event\":\"{name}\"}}"), "evt_1");
 
         Assert.NotNull(parsed);
         Assert.Equal(type, parsed.Type);
@@ -37,7 +38,7 @@ public class RazorpayWebhookEventParserTests
     {
         const string body = "{\"event\":\"payment_link.paid\",\"payload\":{\"payment_link\":{\"entity\":{\"id\":\"plink_1\"}},\"payment\":{\"entity\":{\"id\":\"pay_1\"}}}}";
 
-        var parsed = RazorpayWebhookEventParser.Parse(body, null);
+        var parsed = RazorpayWebhookEventParser.Parse(Encoding.UTF8.GetBytes(body), null);
 
         Assert.Equal("plink_1", parsed!.PaymentLinkId);
         Assert.Equal("pay_1", parsed.PaymentId);
@@ -52,7 +53,7 @@ public class RazorpayWebhookEventParserTests
     [InlineData("{\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":\"x\"}}}")]
     public void Parse_ToleratesAMissingOrOddPayload(string body)
     {
-        var parsed = RazorpayWebhookEventParser.Parse(body, "evt_1");
+        var parsed = RazorpayWebhookEventParser.Parse(Encoding.UTF8.GetBytes(body), "evt_1");
 
         Assert.NotNull(parsed);
         Assert.Null(parsed.PaymentId);
@@ -69,6 +70,6 @@ public class RazorpayWebhookEventParserTests
     [InlineData("{\"event\":5}")]
     public void Parse_AnswersNullForAnythingThatIsNotAnEvent(string body)
     {
-        Assert.Null(RazorpayWebhookEventParser.Parse(body, "evt_1"));
+        Assert.Null(RazorpayWebhookEventParser.Parse(Encoding.UTF8.GetBytes(body), "evt_1"));
     }
 }

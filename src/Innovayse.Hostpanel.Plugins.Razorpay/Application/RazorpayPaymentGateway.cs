@@ -35,12 +35,6 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
     /// <summary>The currency used until an administrator picks another, so a fresh install charges nothing unexpected.</summary>
     private const string DefaultCurrency = "INR";
 
-    /// <summary>The HTTP status Razorpay answers for a path it does not serve.</summary>
-    private const int NotFoundStatus = 404;
-
-    /// <summary>The HTTP status Razorpay answers for an id it does not know: a fetch has no body, so an id is the only thing it can reject.</summary>
-    private const int BadRequestStatus = 400;
-
     /// <summary>The media type of every webhook answer: Razorpay reads only the status.</summary>
     private const string TextPlain = "text/plain; charset=utf-8";
 
@@ -136,11 +130,11 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
 
         try
         {
-            return RazorpayPaymentLinkStatusMapper.Map(await CreateClient().GetPaymentLinkAsync(gatewayOrderId, ct));
+            return RazorpayPaymentLinkStatusMapper.Map(await CreateClient().GetPaymentLinkAsync(gatewayOrderId, ct), _logger);
         }
-        catch (RazorpayApiException ex) when (ex.HttpStatus is NotFoundStatus or BadRequestStatus)
+        catch (RazorpayApiException ex) when (ex.IsUnknownId)
         {
-            // The session is unknown to Razorpay: treated as declined, like a session that never completed.
+            // Only an id Razorpay says it does not know is declined; any other failure is raised so the host asks again.
             return new GatewayPaymentStatus(GatewayPaymentState.Declined, null, ex.ErrorCode);
         }
     }
@@ -167,40 +161,6 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
         return await RefundCoreAsync(instruction.GatewayOrderId, instruction.AmountMinor, instruction.RefundId, true, ct);
     }
 
-    /// <summary>
-    /// Checks the parameters Razorpay appended to the return address when the payer came back. A true answer proves
-    /// Razorpay produced them; it is still only a hint, and the payment is settled by <see cref="GetStatusAsync"/>, which
-    /// always reads Razorpay's own state.
-    /// </summary>
-    /// <param name="payment">The return parameters.</param>
-    /// <returns><see langword="true"/> only when the signature matches.</returns>
-    /// <exception cref="InvalidOperationException">The <c>key_secret</c> setting is not configured.</exception>
-    public bool VerifyReturn(RazorpayReturn payment)
-    {
-        ArgumentNullException.ThrowIfNull(payment);
-        return RazorpaySignatures.IsValidReturn(Require(RazorpayConfigKeys.KeySecret), payment);
-    }
-
-    /// <summary>
-    /// Verifies a webhook delivery against the webhook secret and, when genuine, reads the event. The caller decides what to
-    /// do with the event; the safe use is to treat it as a hint and confirm the payment with <see cref="GetStatusAsync"/>.
-    /// </summary>
-    /// <param name="delivery">The delivery exactly as received: signature, event id and unmodified body.</param>
-    /// <returns>The verification outcome and, when verified, the event.</returns>
-    /// <exception cref="InvalidOperationException">The <c>webhook_secret</c> setting is not configured.</exception>
-    public RazorpayWebhookResult HandleWebhook(RazorpayWebhookDelivery delivery)
-    {
-        ArgumentNullException.ThrowIfNull(delivery);
-
-        if (!RazorpaySignatures.IsValidWebhook(Require(RazorpayConfigKeys.WebhookSecret), delivery.Body, delivery.Signature))
-        {
-            _logger.LogWarning("A Razorpay webhook delivery failed signature verification and was ignored");
-            return new RazorpayWebhookResult(false, null);
-        }
-
-        return new RazorpayWebhookResult(true, RazorpayWebhookEventParser.Parse(delivery.Body, delivery.EventId));
-    }
-
     /// <inheritdoc/>
     /// <remarks>
     /// Checks the signature, drops an event already seen and answers the plain text acknowledgement Razorpay waits for: 200
@@ -218,22 +178,24 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
             return PluginReply.Problem(404, "route_not_found");
         }
 
-        if (string.IsNullOrWhiteSpace(GetConfig(RazorpayConfigKeys.WebhookSecret)))
+        var webhookSecret = GetConfig(RazorpayConfigKeys.WebhookSecret);
+        if (string.IsNullOrWhiteSpace(webhookSecret))
         {
             _logger.LogWarning("A Razorpay webhook arrived but webhook_secret is not set, so it cannot be verified");
             return Text(400, NotConfigured);
         }
 
-        var delivery = RazorpayWebhookDelivery.FromHeaders(FirstValues(call.Headers), Encoding.UTF8.GetString(call.Body.Span));
-        var result = HandleWebhook(delivery);
-        if (!result.Verified)
+        // The signature covers the raw bytes, so they are checked as received and never decoded and encoded again.
+        var delivery = RazorpayWebhookDelivery.FromHeaders(FirstValues(call.Headers), call.Body);
+        if (!RazorpaySignatures.IsValidWebhook(webhookSecret, delivery.Body.Span, delivery.Signature))
         {
+            _logger.LogWarning("A Razorpay webhook delivery failed signature verification and was ignored");
             return Text(400, Refused);
         }
 
         // An event the plugin does not act on, or one without a usable id, is acknowledged and dropped: a non 2xx answer
         // would only make Razorpay send it again.
-        var webhookEvent = result.Event;
+        var webhookEvent = RazorpayWebhookEventParser.Parse(delivery.Body, delivery.EventId);
         if (webhookEvent?.Id is not { Length: > 0 and <= MaxEventIdLength } eventId
             || webhookEvent.Type == RazorpayWebhookEventType.Unknown
             || !eventId.All(IsStoreKeyCharacter))
