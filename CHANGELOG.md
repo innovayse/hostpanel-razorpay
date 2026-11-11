@@ -6,6 +6,12 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.1]
+
+### Changed
+
+- The plugin icon is now the official Razorpay glyph and the cover and screenshots show the official Razorpay logo, both from razorpay.com, instead of a drawn placeholder. The icon sits on a white rounded square so the navy mark stays visible on a dark theme. In the images the logo sits on a white panel on the cover and the hero image, on the white card in the settings image, and on the light blue option card in the checkout image. The settings image no longer has its Save button over the Currency field.
+
 ## [1.0.0]
 
 The first release; the version in `plugin.json` and the project is 1.0.0, and the release tag is `v1.0.0`.

@@ -17,8 +17,11 @@ public sealed partial class PluginListingTests
     /// <summary>The largest screenshot the marketplace accepts, in bytes (2 MiB).</summary>
     private const int MaxImageBytes = 2 * 1024 * 1024;
 
-    /// <summary>The largest side of a screenshot the marketplace accepts, in pixels.</summary>
-    private const int MaxSidePixels = 8000;
+    /// <summary>The width every cover and screenshot of this plugin is rendered at, in pixels; the SVG sources in <c>design</c> use the same size.</summary>
+    private const int ImageWidth = 1600;
+
+    /// <summary>The height every cover and screenshot of this plugin is rendered at, in pixels.</summary>
+    private const int ImageHeight = 1000;
 
     /// <summary>The cover file name.</summary>
     private const string CoverFile = "razorpay-cover.webp";
@@ -96,7 +99,7 @@ public sealed partial class PluginListingTests
         Assert.All(tags, tag => Assert.Matches(TagPattern(), tag));
     }
 
-    /// <summary>The cover is a real WebP image inside the marketplace limits, in the folder that ships in the package.</summary>
+    /// <summary>The cover is a real WebP image inside the marketplace limits at the pinned size, in the folder that ships in the package.</summary>
     [Fact]
     public void Cover_IsARealWebpImageWithinTheMarketplaceLimits()
     {
@@ -106,11 +109,11 @@ public sealed partial class PluginListingTests
 
         Assert.InRange(bytes.Length, 1, MaxImageBytes);
         Assert.NotNull(size);
-        Assert.InRange(size!.Value.Width, 1, MaxSidePixels);
-        Assert.InRange(size.Value.Height, 1, MaxSidePixels);
+        Assert.Equal(ImageWidth, size!.Value.Width);
+        Assert.Equal(ImageHeight, size.Value.Height);
     }
 
-    /// <summary>Every image in the screenshots folder is a real WebP inside the marketplace limits, there are at most ten, and each has its editable SVG source in the design folder.</summary>
+    /// <summary>Every image in the screenshots folder is a real WebP inside the marketplace limits at the pinned size, there are at most ten, and each has its editable SVG source in the design folder.</summary>
     [Fact]
     public void Screenshots_AreWithinTheMarketplaceLimitsAndHaveSources()
     {
@@ -125,8 +128,8 @@ public sealed partial class PluginListingTests
 
             Assert.InRange(bytes.Length, 1, MaxImageBytes);
             Assert.NotNull(size);
-            Assert.InRange(size!.Value.Width, 1, MaxSidePixels);
-            Assert.InRange(size.Value.Height, 1, MaxSidePixels);
+            Assert.Equal(ImageWidth, size!.Value.Width);
+            Assert.Equal(ImageHeight, size.Value.Height);
             Assert.True(File.Exists(Path.Combine(RepositoryRoot(), "design", Path.GetFileNameWithoutExtension(file) + ".svg")), file + " needs its SVG source");
         }
     }
