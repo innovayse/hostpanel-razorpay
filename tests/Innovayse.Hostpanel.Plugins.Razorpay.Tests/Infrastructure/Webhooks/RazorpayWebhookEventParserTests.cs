@@ -10,24 +10,24 @@ public class RazorpayWebhookEventParserTests
 {
     /// <summary>Each understood event type maps to the payment state it implies, or to none.</summary>
     /// <param name="name">The event name.</param>
-    /// <param name="type">The expected event type.</param>
+    /// <param name="typeName">The name of the expected <see cref="RazorpayWebhookEventType"/> member; the enum is internal, so a public test method cannot take it.</param>
     /// <param name="state">The expected implied state, or <see langword="null"/> for none.</param>
     [Theory]
-    [InlineData("payment.authorized", RazorpayWebhookEventType.PaymentAuthorized, GatewayPaymentState.Pending)]
-    [InlineData("payment.captured", RazorpayWebhookEventType.PaymentCaptured, GatewayPaymentState.Paid)]
-    [InlineData("payment.failed", RazorpayWebhookEventType.PaymentFailed, null)]
-    [InlineData("payment_link.paid", RazorpayWebhookEventType.PaymentLinkPaid, GatewayPaymentState.Paid)]
-    [InlineData("payment_link.expired", RazorpayWebhookEventType.PaymentLinkExpired, GatewayPaymentState.Declined)]
-    [InlineData("payment_link.cancelled", RazorpayWebhookEventType.PaymentLinkCancelled, GatewayPaymentState.Declined)]
-    [InlineData("refund.processed", RazorpayWebhookEventType.RefundProcessed, null)]
-    [InlineData("refund.failed", RazorpayWebhookEventType.RefundFailed, null)]
-    [InlineData("order.paid", RazorpayWebhookEventType.Unknown, null)]
-    public void Parse_MapsTheEventTypeAndItsState(string name, RazorpayWebhookEventType type, GatewayPaymentState? state)
+    [InlineData("payment.authorized", "PaymentAuthorized", GatewayPaymentState.Pending)]
+    [InlineData("payment.captured", "PaymentCaptured", GatewayPaymentState.Paid)]
+    [InlineData("payment.failed", "PaymentFailed", null)]
+    [InlineData("payment_link.paid", "PaymentLinkPaid", GatewayPaymentState.Paid)]
+    [InlineData("payment_link.expired", "PaymentLinkExpired", GatewayPaymentState.Declined)]
+    [InlineData("payment_link.cancelled", "PaymentLinkCancelled", GatewayPaymentState.Declined)]
+    [InlineData("refund.processed", "RefundProcessed", null)]
+    [InlineData("refund.failed", "RefundFailed", null)]
+    [InlineData("order.paid", "Unknown", null)]
+    public void Parse_MapsTheEventTypeAndItsState(string name, string typeName, GatewayPaymentState? state)
     {
         var parsed = RazorpayWebhookEventParser.Parse(Encoding.UTF8.GetBytes($"{{\"event\":\"{name}\"}}"), "evt_1");
 
         Assert.NotNull(parsed);
-        Assert.Equal(type, parsed.Type);
+        Assert.Equal(Enum.Parse<RazorpayWebhookEventType>(typeName), parsed.Type);
         Assert.Equal(state, parsed.State);
         Assert.Equal("evt_1", parsed.Id);
     }
