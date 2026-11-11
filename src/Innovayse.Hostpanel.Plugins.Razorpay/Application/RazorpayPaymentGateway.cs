@@ -16,8 +16,8 @@ namespace Innovayse.Hostpanel.Plugins.Razorpay.Application;
 /// Razorpay payment gateway plugin, published by Innovayse. A payment is a Razorpay payment link the payer pays on
 /// Razorpay's hosted page; the plugin reads the link's state when the host asks for the status after the payer returns, and
 /// refunds the captured payment on request. It declares no callback route: payments settle through the host's polling of the
-/// status. It does not implement <see cref="IPaymentCancelPlugin"/>: a link nobody pays lapses on Razorpay's side without a call. Configured from the admin Integrations page through the
-/// <c>integration:razorpay:*</c> settings.
+/// status. It does not implement <see cref="IPaymentCancelPlugin"/>: a link nobody pays lapses on Razorpay's side without a
+/// call. Configured from the admin Integrations page through the <c>integration:razorpay:*</c> settings.
 /// </summary>
 public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
 {

@@ -92,7 +92,7 @@ Layout:
 
 ```
 src/Innovayse.Hostpanel.Plugins.Razorpay/
-  Domain/            currencies, hosts, signatures, references, status words, link, payment and refund value types, enums
+  Domain/            currencies, hosts, references, status words, link, payment and refund value types, enums
   Application/       RazorpayPaymentGateway (the entry point), status mapping, Interfaces/IRazorpayApi (the port)
   Infrastructure/    RazorpayApiClient, request bodies, endpoints, Dtos/ (Razorpay JSON), Configuration/, Exceptions/
   plugin.json        the manifest shipped in the package
@@ -160,8 +160,6 @@ with test keys before going live:
 - Razorpay answers `404`, or `400` with a description saying the id does not exist, when a payment link id is not known.
 - A payment link with a reference id that was already used is refused; the host's order numbers are unique per attempt.
 - The refund list returns the `notes` stored on a refund, as an object, or as an empty array when there are none.
-- A `payment_link.paid` event carries the link under `payload.payment_link.entity` and the payment under
-  `payload.payment.entity`.
 
 ## Brand assets
 
