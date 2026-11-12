@@ -1,5 +1,6 @@
 using Hostpanel.Sdk.Base;
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Http;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.Razorpay.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.Razorpay.Domain;
@@ -32,6 +33,9 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
 
     /// <summary>HTTP client used for every call to Razorpay.</summary>
     private readonly HttpClient _http;
+
+    /// <summary>The SDK helper every call to Razorpay is sent and read through, on the system clock.</summary>
+    private readonly PluginHttp _pluginHttp = new(TimeProvider.System);
 
     /// <summary>Guards <see cref="_client"/> and <see cref="_clientOptions"/>, which concurrent calls read and replace.</summary>
     private readonly object _clientGate = new();
@@ -205,7 +209,7 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
         {
             if (_client is null || _clientOptions is null || !_clientOptions.SameAs(options))
             {
-                _client = new RazorpayApiClient(_http, options, _logger);
+                _client = new RazorpayApiClient(_http, _pluginHttp, options, _logger);
                 _clientOptions = options;
             }
 
