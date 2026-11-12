@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Http;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.Razorpay.Application.Interfaces;
 using Innovayse.Hostpanel.Plugins.Razorpay.Domain;
@@ -33,7 +34,10 @@ internal sealed class RazorpayApiClient : IRazorpayApi
     /// </summary>
     private static readonly string[] UnknownIdPhrases = ["does not exist", "not found", "invalid id"];
 
-    /// <summary>The longest one call to Razorpay may take before it counts as a transport failure.</summary>
+    /// <summary>The most bytes of an answer of Razorpay that are read; a longer body is a transport failure.</summary>
+    private const int MaxResponseBytes = 1024 * 1024;
+
+    /// <summary>The longest the headers, and then the body, of one call may take before it fails.</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>How the JSON answers of Razorpay are read: property names are given on the wire records.</summary>
@@ -41,6 +45,9 @@ internal sealed class RazorpayApiClient : IRazorpayApi
 
     /// <summary>HTTP client used for every call to Razorpay.</summary>
     private readonly HttpClient _http;
+
+    /// <summary>The SDK helper that sends under a deadline, checks the final host and reads a bounded body.</summary>
+    private readonly PluginHttp _pluginHttp;
 
     /// <summary>The value of the <c>Authorization</c> header, computed once from the credentials.</summary>
     private readonly AuthenticationHeaderValue _authorization;
@@ -50,11 +57,13 @@ internal sealed class RazorpayApiClient : IRazorpayApi
 
     /// <summary>Initializes the client.</summary>
     /// <param name="http">HTTP client used for every call.</param>
+    /// <param name="pluginHttp">The SDK helper every call is sent and read through.</param>
     /// <param name="options">The account credentials.</param>
     /// <param name="logger">Structured logger.</param>
-    public RazorpayApiClient(HttpClient http, RazorpayClientOptions options, ILogger logger)
+    public RazorpayApiClient(HttpClient http, PluginHttp pluginHttp, RazorpayClientOptions options, ILogger logger)
     {
         _http = http;
+        _pluginHttp = pluginHttp;
         _logger = logger;
         _authorization = new AuthenticationHeaderValue(
             BasicScheme,
@@ -115,12 +124,12 @@ internal sealed class RazorpayApiClient : IRazorpayApi
             request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(RequestTimeout);
         try
         {
-            using var response = await _http.SendAsync(request, timeout.Token);
-            var text = await response.Content.ReadAsStringAsync(timeout.Token);
+            using var response = await _pluginHttp.SendAsync(_http, request, RequestTimeout, ct);
+            PluginHttp.EnsureFinalHost(response, request.RequestUri!);
+            var bytes = await _pluginHttp.ReadBoundedAsync(response, MaxResponseBytes, RequestTimeout, ct);
+            var text = Encoding.UTF8.GetString(bytes);
             if (response.IsSuccessStatusCode)
             {
                 return text;
@@ -128,17 +137,20 @@ internal sealed class RazorpayApiClient : IRazorpayApi
 
             throw Failure(operation, (int)response.StatusCode, text);
         }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        catch (PluginHttpException ex)
         {
-            // Only the timeout fired: the caller did not cancel.
-            _logger.LogWarning("Razorpay {Operation} timed out", operation);
-            throw new RazorpayApiException(operation, RazorpayApiException.TransportFailure, null, null, innerException: ex);
+            throw Transport(operation, ex);
         }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogWarning("Razorpay {Operation} could not reach Razorpay: {Reason}", operation, ex.GetType().Name);
-            throw new RazorpayApiException(operation, RazorpayApiException.TransportFailure, null, null, innerException: ex);
-        }
+    }
+
+    /// <summary>Maps a failed transport step to the error.</summary>
+    /// <param name="operation">What was being done.</param>
+    /// <param name="ex">The SDK exception; its fixed message holds no address, so only its fault is logged.</param>
+    /// <returns>The exception to throw.</returns>
+    private RazorpayApiException Transport(string operation, PluginHttpException ex)
+    {
+        _logger.LogWarning("Razorpay {Operation} failed in transport: {Fault}", operation, ex.Fault);
+        return new RazorpayApiException(operation, RazorpayApiException.TransportFailure, null, null);
     }
 
     /// <summary>

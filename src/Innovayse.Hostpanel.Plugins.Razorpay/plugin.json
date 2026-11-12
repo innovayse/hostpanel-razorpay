@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "razorpay",
   "name": "Razorpay",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "author": "Innovayse",
   "description": "Card, UPI, netbanking and wallet payments through Razorpay payment links, with refunds. Payments are settled by reading Razorpay's status.",
   "type": "Payment",

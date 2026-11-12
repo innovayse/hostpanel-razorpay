@@ -32,6 +32,22 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
         queue.Enqueue(new FakeReply(status, body));
     }
 
+    /// <summary>Sets up a route that fails with a connection error instead of answering.</summary>
+    /// <param name="method">The HTTP method of the route.</param>
+    /// <param name="path">The absolute path of the route, without the query.</param>
+    /// <param name="fault">The exception the call throws.</param>
+    public void Fail(HttpMethod method, string path, Exception fault)
+    {
+        var key = $"{method} {path}";
+        if (!_routes.TryGetValue(key, out var queue))
+        {
+            queue = new Queue<FakeReply>();
+            _routes[key] = queue;
+        }
+
+        queue.Enqueue(new FakeReply(HttpStatusCode.OK, string.Empty, fault));
+    }
+
     /// <summary>Counts the requests received on a route.</summary>
     /// <param name="method">The HTTP method of the route.</param>
     /// <param name="path">The absolute path of the route.</param>
@@ -60,9 +76,15 @@ internal sealed class FakeHttpMessageHandler : HttpMessageHandler
         }
 
         var reply = queue.Count > 1 ? queue.Dequeue() : queue.Peek();
+        if (reply.Fault is not null)
+        {
+            throw reply.Fault;
+        }
+
         return new HttpResponseMessage(reply.Status)
         {
             Content = new StringContent(reply.Body, Encoding.UTF8, "application/json"),
+            RequestMessage = request,
         };
     }
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using Hostpanel.Sdk.Plugins.Http;
 using Innovayse.Hostpanel.Plugins.Razorpay.Infrastructure;
 using Innovayse.Hostpanel.Plugins.Razorpay.Infrastructure.Configuration;
 using Innovayse.Hostpanel.Plugins.Razorpay.Infrastructure.Exceptions;
@@ -17,6 +18,7 @@ public class RazorpayApiClientTests
     {
         return new RazorpayApiClient(
             new HttpClient(handler),
+            new PluginHttp(TimeProvider.System),
             new RazorpayClientOptions(GatewayHarness.KeyId, GatewayHarness.KeySecret),
             NullLogger.Instance);
     }
@@ -79,6 +81,46 @@ public class RazorpayApiClientTests
         Assert.Equal(502, failure.HttpStatus);
         Assert.Null(failure.ErrorCode);
         Assert.DoesNotContain(GatewayHarness.KeySecret, failure.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A dropped connection is a transport failure that keeps neither the address nor the cause.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetPaymentLinkAsync_ReportsABrokenConnectionAsATransportFailure()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.Fail(
+            HttpMethod.Get, RazorpaySamples.LinkPath, new HttpRequestException("connect to api.razorpay.com refused"));
+
+        var failure = await Assert.ThrowsAsync<RazorpayApiException>(
+            () => ClientOver(handler).GetPaymentLinkAsync(RazorpaySamples.LinkId, CancellationToken.None));
+
+        Assert.Equal(RazorpayApiException.TransportFailure, failure.HttpStatus);
+        Assert.Null(failure.InnerException);
+        Assert.DoesNotContain("api.razorpay.com", failure.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>An answer larger than the size limit is refused as a transport failure, not read into memory.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task GetPaymentLinkAsync_RefusesABodyOverTheLimit()
+    {
+        var handler = new FakeHttpMessageHandler();
+        handler.Reply(HttpMethod.Get, RazorpaySamples.LinkPath, HttpStatusCode.OK, new string('a', 1024 * 1024 + 1));
+
+        var failure = await Assert.ThrowsAsync<RazorpayApiException>(
+            () => ClientOver(handler).GetPaymentLinkAsync(RazorpaySamples.LinkId, CancellationToken.None));
+
+        Assert.Equal(RazorpayApiException.TransportFailure, failure.HttpStatus);
+    }
+
+    /// <summary>The client of the host transport does not follow a redirect.</summary>
+    /// <returns>A task that completes when the check has run.</returns>
+    [Fact]
+    public async Task HttpClient_DoesNotFollowARedirect()
+    {
+        await PluginHttpContract.AssertRedirectIsNotFollowedAsync(
+            () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }));
     }
 
     /// <summary>The options hide the secret from their text form and compare by value.</summary>
