@@ -17,13 +17,22 @@ namespace Innovayse.Hostpanel.Plugins.Razorpay.Application;
 /// Razorpay payment gateway plugin, published by Innovayse. A payment is a Razorpay payment link the payer pays on
 /// Razorpay's hosted page; the plugin reads the link's state when the host asks for the status after the payer returns, and
 /// refunds the captured payment on request. It declares no callback route: payments settle through the host's polling of the
-/// status. It does not implement <see cref="IPaymentCancelPlugin"/>: a link nobody pays lapses on Razorpay's side without a
-/// call. Configured from the admin Integrations page through the <c>integration:razorpay:*</c> settings.
+/// status. A link stops being payable after <see cref="LinkLifetime"/>, and an unpaid one is cancelled on request through
+/// <see cref="IPaymentCancelPlugin"/>. The payer's e-mail address prefills the hosted page; <see cref="PaymentInstruction.Language"/>
+/// is not used because Razorpay's hosted page has no language parameter, and <see cref="PaymentInstruction.CustomerRef"/> is not
+/// used because this plugin saves no payment method. Configured from the admin Integrations page through the
+/// <c>integration:razorpay:*</c> settings.
 /// </summary>
-public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
+public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPaymentCancelPlugin
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "razorpay";
+
+    /// <summary>
+    /// How long a payment link stays payable after it is created. The host opens a new link per attempt, so a lapsed one only
+    /// costs the payer another click, while an open one would stay payable for an invoice that may be paid another way.
+    /// </summary>
+    public static readonly TimeSpan LinkLifetime = TimeSpan.FromDays(7);
 
     /// <summary>The currency used until an administrator picks another, so a fresh install charges nothing unexpected.</summary>
     private const string DefaultCurrency = "INR";
@@ -36,6 +45,9 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
 
     /// <summary>The SDK helper every call to Razorpay is sent and read through, on the system clock.</summary>
     private readonly PluginHttp _pluginHttp = new(TimeProvider.System);
+
+    /// <summary>The clock the expiry of a new payment link is counted from.</summary>
+    private readonly TimeProvider _time;
 
     /// <summary>Guards <see cref="_client"/> and <see cref="_clientOptions"/>, which concurrent calls read and replace.</summary>
     private readonly object _clientGate = new();
@@ -65,14 +77,17 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
     /// <param name="configuration">Composed configuration carrying the integration settings.</param>
     /// <param name="logger">Structured logger.</param>
     /// <param name="httpClient">HTTP client used for Razorpay calls.</param>
+    /// <param name="timeProvider">The clock the link expiry is counted from; the system clock when <see langword="null"/>.</param>
     internal RazorpayPaymentGateway(
         IConfiguration configuration,
         ILogger<RazorpayPaymentGateway> logger,
-        HttpClient httpClient)
+        HttpClient httpClient,
+        TimeProvider? timeProvider = null)
         : base(PluginId, configuration, logger)
     {
         _logger = logger;
         _http = httpClient;
+        _time = timeProvider ?? TimeProvider.System;
     }
 
     /// <inheritdoc/>
@@ -90,7 +105,11 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
         }
 
         var link = await CreateClient().CreatePaymentLinkAsync(
-            instruction, ConfiguredCurrency(), RazorpayReferences.ForOrder(instruction.OrderNumber), ct);
+            instruction,
+            ConfiguredCurrency(),
+            RazorpayReferences.ForOrder(instruction.OrderNumber),
+            _time.GetUtcNow() + LinkLifetime,
+            ct);
 
         // The payer is sent to whatever address Razorpay names; only a Razorpay address may be handed to the host.
         if (string.IsNullOrEmpty(link.Id) || !RazorpayHosts.IsRazorpayHttpsUrl(link.ShortUrl))
@@ -115,6 +134,43 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin
             // Only an id Razorpay says it does not know is declined; any other failure is raised so the host asks again.
             return new GatewayPaymentStatus(GatewayPaymentState.Declined, null, ex.ErrorCode);
         }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The link is read first, so the answer never rests on the text of a refusal: a <c>created</c> link is cancelled, a
+    /// <c>cancelled</c> or <c>expired</c> one is already dead, and a link that holds a payment (<c>paid</c> or
+    /// <c>partially_paid</c>) or has a status this plugin does not know is not cancellable, because the money is undone by a
+    /// refund. A link paid between the read and the cancel makes Razorpay refuse the cancel; that is raised, and the host's
+    /// retry reads the paid link and answers not cancellable.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="gatewayOrderId"/> is empty.</exception>
+    /// <exception cref="RazorpayApiException">Razorpay refused a call or could not be reached, or the cancelled link is not reported as cancelled.</exception>
+    public async Task<PaymentCancelResult> CancelPaymentAsync(string gatewayOrderId, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gatewayOrderId);
+
+        var client = CreateClient();
+        var link = await client.GetPaymentLinkAsync(gatewayOrderId, ct);
+        switch (RazorpayWire.Parse(link.Status, RazorpayPaymentLinkStatus.Unknown))
+        {
+            case RazorpayPaymentLinkStatus.Created:
+                break;
+            case RazorpayPaymentLinkStatus.Cancelled:
+            case RazorpayPaymentLinkStatus.Expired:
+                return new PaymentCancelResult(PaymentCancelOutcome.AlreadyCancelled, link.Id);
+            default:
+                return new PaymentCancelResult(PaymentCancelOutcome.NotCancellable, link.Id);
+        }
+
+        var cancelled = await client.CancelPaymentLinkAsync(gatewayOrderId, ct);
+        if (RazorpayWire.Parse(cancelled.Status, RazorpayPaymentLinkStatus.Unknown) != RazorpayPaymentLinkStatus.Cancelled)
+        {
+            _logger.LogWarning("Razorpay payment link {PaymentLinkId} answered status {Status} to a cancel", gatewayOrderId, cancelled.Status);
+            throw new RazorpayApiException("cancel payment link", RazorpayApiException.TransportFailure, null, null);
+        }
+
+        return new PaymentCancelResult(PaymentCancelOutcome.Cancelled, cancelled.Id);
     }
 
     /// <inheritdoc/>

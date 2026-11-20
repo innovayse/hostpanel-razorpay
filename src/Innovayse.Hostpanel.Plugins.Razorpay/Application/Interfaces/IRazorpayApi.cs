@@ -10,10 +10,17 @@ internal interface IRazorpayApi
     /// <param name="instruction">The payment to start.</param>
     /// <param name="currency">The currency to charge in.</param>
     /// <param name="referenceId">The reference tagged to the link.</param>
+    /// <param name="expiresAt">The moment the link stops being payable.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The created link.</returns>
     Task<RazorpayPaymentLink> CreatePaymentLinkAsync(
-        PaymentInstruction instruction, RazorpayCurrency currency, string referenceId, CancellationToken ct);
+        PaymentInstruction instruction, RazorpayCurrency currency, string referenceId, DateTimeOffset expiresAt, CancellationToken ct);
+
+    /// <summary>Cancels a payment link nobody has paid, so the payer can no longer open it.</summary>
+    /// <param name="paymentLinkId">The payment link id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The link as Razorpay reports it after the cancellation.</returns>
+    Task<RazorpayPaymentLink> CancelPaymentLinkAsync(string paymentLinkId, CancellationToken ct);
 
     /// <summary>Reads a payment link with the payments made on it.</summary>
     /// <param name="paymentLinkId">The payment link id.</param>

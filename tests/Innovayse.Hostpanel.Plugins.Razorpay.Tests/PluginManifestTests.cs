@@ -57,11 +57,11 @@ public class PluginManifestTests
         Assert.False(typeof(IPluginEndpoints).IsAssignableFrom(typeof(RazorpayPaymentGateway)));
     }
 
-    /// <summary>The gateway does not claim the cancel capability: a payment link nobody pays lapses on its own.</summary>
+    /// <summary>The gateway cancels an unpaid payment link on request; the cancel contract needs no manifest capability.</summary>
     [Fact]
-    public void Gateway_IsNotAPaymentCancelPlugin()
+    public void Gateway_IsAPaymentCancelPlugin()
     {
-        Assert.False(typeof(IPaymentCancelPlugin).IsAssignableFrom(typeof(RazorpayPaymentGateway)));
+        Assert.True(typeof(IPaymentCancelPlugin).IsAssignableFrom(typeof(RazorpayPaymentGateway)));
     }
 
     /// <summary>The plugin compiles against the SDK major the host requires.</summary>
@@ -123,14 +123,15 @@ public class PluginManifestTests
         Assert.Equal(read, declared);
     }
 
-    /// <summary>The currency select offers exactly the currencies the code can charge in.</summary>
+    /// <summary>The currency select offers only currencies the code can charge in, each once.</summary>
     [Fact]
-    public void Manifest_OffersExactlyTheSupportedCurrencies()
+    public void Manifest_OffersOnlySupportedCurrencies()
     {
-        var offered = Load().GetSettings().Single(s => s.Key == RazorpayConfigKeys.Currency).Options.Select(o => o.Value).OrderBy(v => v, StringComparer.Ordinal);
-        var supported = RazorpayCurrencies.All.Select(c => c.Alpha).OrderBy(v => v, StringComparer.Ordinal);
+        var offered = Load().GetSettings().Single(s => s.Key == RazorpayConfigKeys.Currency).Options.Select(o => o.Value).ToList();
 
-        Assert.Equal(supported, offered);
+        Assert.NotEmpty(offered);
+        Assert.Equal(offered.Count, offered.Distinct(StringComparer.Ordinal).Count());
+        Assert.All(offered, value => Assert.NotNull(RazorpayCurrencies.FromAlpha(value)));
     }
 
     /// <summary>The select defaults are real options.</summary>

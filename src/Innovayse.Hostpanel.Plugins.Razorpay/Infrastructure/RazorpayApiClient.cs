@@ -25,14 +25,14 @@ internal sealed class RazorpayApiClient : IRazorpayApi
     /// <summary>The HTTP status Razorpay answers for a path or id it does not serve.</summary>
     private const int NotFoundStatus = 404;
 
-    /// <summary>The HTTP status Razorpay answers for a rejected request, which includes an id it cannot find.</summary>
+    /// <summary>The HTTP status Razorpay answers for a rejected request, which can include an id it cannot find.</summary>
     private const int BadRequestStatus = 400;
 
-    /// <summary>
-    /// Phrases of Razorpay's error description that say the id in the call is invalid or unknown. The description is only
-    /// matched against these, never stored or repeated.
-    /// </summary>
-    private static readonly string[] UnknownIdPhrases = ["does not exist", "not found", "invalid id"];
+    /// <summary>The error code Razorpay gives to a request it rejects for a bad input, an id it cannot find included.</summary>
+    private const string BadRequestCode = "BAD_REQUEST_ERROR";
+
+    /// <summary>The request field Razorpay names in the error when the id in the path is the problem.</summary>
+    private const string IdField = "id";
 
     /// <summary>The most bytes of an answer of Razorpay that are read; a longer body is a transport failure.</summary>
     private const int MaxResponseBytes = 1024 * 1024;
@@ -73,11 +73,19 @@ internal sealed class RazorpayApiClient : IRazorpayApi
     /// <inheritdoc/>
     /// <exception cref="RazorpayApiException">Razorpay refused the call or could not be reached.</exception>
     public async Task<RazorpayPaymentLink> CreatePaymentLinkAsync(
-        PaymentInstruction instruction, RazorpayCurrency currency, string referenceId, CancellationToken ct)
+        PaymentInstruction instruction, RazorpayCurrency currency, string referenceId, DateTimeOffset expiresAt, CancellationToken ct)
     {
-        var body = RazorpayRequests.CreatePaymentLink(instruction, currency, referenceId);
+        var body = RazorpayRequests.CreatePaymentLink(instruction, currency, referenceId, expiresAt);
         var text = await SendAsync(HttpMethod.Post, RazorpayEndpoints.PaymentLinks, "create payment link", body, ct);
         return Read<RazorpayPaymentLinkWire>(text, "create payment link").ToDomain();
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="RazorpayApiException">Razorpay refused the call or could not be reached.</exception>
+    public async Task<RazorpayPaymentLink> CancelPaymentLinkAsync(string paymentLinkId, CancellationToken ct)
+    {
+        var text = await SendAsync(HttpMethod.Post, RazorpayEndpoints.CancelPaymentLink(paymentLinkId), "cancel payment link", null, ct);
+        return Read<RazorpayPaymentLinkWire>(text, "cancel payment link").ToDomain();
     }
 
     /// <inheritdoc/>
@@ -154,8 +162,8 @@ internal sealed class RazorpayApiClient : IRazorpayApi
     }
 
     /// <summary>
-    /// Builds the exception for a failure answer. Only the error code and reason are kept; the free text description is read
-    /// solely to tell an unknown id from any other rejection.
+    /// Builds the exception for a failure answer. Only the error code and reason are kept, and the free text description is
+    /// never read: an unknown id is a 404, or a 400 whose error code is <c>BAD_REQUEST_ERROR</c> and whose field is <c>id</c>.
     /// </summary>
     /// <param name="operation">What was being done.</param>
     /// <param name="httpStatus">The HTTP status.</param>
@@ -172,8 +180,8 @@ internal sealed class RazorpayApiClient : IRazorpayApi
             code = error?.Code;
             reason = error?.Reason;
             isUnknownId |= httpStatus == BadRequestStatus
-                && error?.Description is { } description
-                && UnknownIdPhrases.Any(p => description.Contains(p, StringComparison.OrdinalIgnoreCase));
+                && string.Equals(error?.Code, BadRequestCode, StringComparison.Ordinal)
+                && string.Equals(error?.Field, IdField, StringComparison.Ordinal);
         }
         catch (JsonException)
         {

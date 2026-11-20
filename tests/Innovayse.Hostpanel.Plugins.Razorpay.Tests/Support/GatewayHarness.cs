@@ -16,7 +16,8 @@ internal sealed class GatewayHarness
 
     /// <summary>Initializes the harness.</summary>
     /// <param name="overrides">Settings to replace; a <see langword="null"/> value removes the setting.</param>
-    public GatewayHarness(IReadOnlyDictionary<string, string?>? overrides = null)
+    /// <param name="timeProvider">The clock the gateway counts a link expiry from; the system clock when <see langword="null"/>.</param>
+    public GatewayHarness(IReadOnlyDictionary<string, string?>? overrides = null, TimeProvider? timeProvider = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -30,7 +31,7 @@ internal sealed class GatewayHarness
         }
 
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
-        Gateway = new RazorpayPaymentGateway(configuration, NullLogger<RazorpayPaymentGateway>.Instance, new HttpClient(Handler));
+        Gateway = new RazorpayPaymentGateway(configuration, NullLogger<RazorpayPaymentGateway>.Instance, new HttpClient(Handler), timeProvider);
     }
 
     /// <summary>Gets the fake Razorpay the gateway talks to.</summary>

@@ -20,6 +20,14 @@ internal static class RazorpayEndpoints
         return $"{PaymentLinks}/{Uri.EscapeDataString(paymentLinkId)}";
     }
 
+    /// <summary>Gets the path that cancels a payment link.</summary>
+    /// <param name="paymentLinkId">The payment link id; escaped so it can never change the path.</param>
+    /// <returns>The path.</returns>
+    public static string CancelPaymentLink(string paymentLinkId)
+    {
+        return $"{PaymentLink(paymentLinkId)}/cancel";
+    }
+
     /// <summary>Gets the path that refunds a payment.</summary>
     /// <param name="paymentId">The payment id; escaped so it can never change the path.</param>
     /// <returns>The path.</returns>

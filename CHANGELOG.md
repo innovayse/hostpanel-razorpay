@@ -6,6 +6,23 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-20
+
+### Added
+
+- Payment links now carry `expire_by`, seven days after they are created, so an unpaid link stops being payable. The host opens a new link for every attempt.
+- `IPaymentCancelPlugin`: an unpaid link is cancelled through `POST /v1/payment_links/{id}/cancel`. The link is read first, so a link that is already cancelled or expired answers already cancelled, and a link that holds a payment or has an unknown status answers not cancellable without any call to cancel it.
+- The payer's e-mail address, when the host sends one, prefills `customer.email` on the payment link. Razorpay is not asked to notify the customer.
+
+### Changed
+
+- An unknown payment link id is recognised by a `404`, or by a `400` with the error code `BAD_REQUEST_ERROR` and the field `id`. The free text description of the error is no longer read.
+- The README says that automatic capture must be on for the account, because only a captured payment counts as paid, and that the payment language and the customer reference of the instruction are not used.
+
+### Removed
+
+- `RazorpayCurrencies.All`, which only the tests used. The currency tests now check every offered currency by its code, and the manifest test checks that every offered option is a currency the code can charge in.
+
 ## [1.0.3]
 
 ### Changed

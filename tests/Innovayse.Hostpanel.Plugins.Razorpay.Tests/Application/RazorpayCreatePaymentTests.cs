@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Hostpanel.Sdk.Plugins.Payment;
+using Innovayse.Hostpanel.Plugins.Razorpay.Application;
 using Innovayse.Hostpanel.Plugins.Razorpay.Infrastructure.Exceptions;
 using Innovayse.Hostpanel.Plugins.Razorpay.Tests.Support;
 
@@ -80,6 +81,55 @@ public class RazorpayCreatePaymentTests
 
         using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
         Assert.False(body.RootElement.TryGetProperty("description", out _));
+    }
+
+    /// <summary>The link stops being payable after its lifetime: <c>expire_by</c> is the Unix time of now plus the lifetime.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_SendsTheMomentTheLinkStopsBeingPayable()
+    {
+        var now = new DateTimeOffset(2026, 11, 20, 10, 0, 0, TimeSpan.Zero);
+        var harness = new GatewayHarness(timeProvider: new FixedTimeProvider(now));
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
+        var expected = (now + RazorpayPaymentGateway.LinkLifetime).ToUnixTimeSeconds();
+        Assert.Equal(expected, body.RootElement.GetProperty("expire_by").GetInt64());
+    }
+
+    /// <summary>The payer's e-mail address prefills the customer, and no notification is requested for it.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_PrefillsTheCustomerEmail()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(Instruction with { PayerEmail = "payer@example.com" }, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
+        Assert.Equal("payer@example.com", body.RootElement.GetProperty("customer").GetProperty("email").GetString());
+        Assert.False(body.RootElement.TryGetProperty("notify", out _));
+    }
+
+    /// <summary>A host that knows no address leaves the customer out of the request.</summary>
+    /// <param name="email">The payer e-mail the host sent.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task CreatePaymentAsync_OmitsTheCustomerWithoutAnEmail(string? email)
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(Instruction with { PayerEmail = email }, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
+        Assert.False(body.RootElement.TryGetProperty("customer", out _));
     }
 
     /// <summary>A return address that is not https is refused before anything is sent.</summary>

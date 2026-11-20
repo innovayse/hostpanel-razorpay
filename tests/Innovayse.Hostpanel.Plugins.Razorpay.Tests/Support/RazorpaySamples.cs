@@ -21,6 +21,9 @@ internal static class RazorpaySamples
     /// <summary>The path of the sample payment link.</summary>
     public const string LinkPath = LinksPath + "/" + LinkId;
 
+    /// <summary>The path that cancels the sample payment link.</summary>
+    public const string CancelPath = LinkPath + "/cancel";
+
     /// <summary>The path that refunds the sample payment.</summary>
     public const string RefundPath = "/v1/payments/" + PaymentId + "/refund";
 
@@ -70,10 +73,16 @@ internal static class RazorpaySamples
     /// <param name="code">The error code.</param>
     /// <param name="reason">The machine reason.</param>
     /// <param name="description">The free text description.</param>
+    /// <param name="field">The request field the error is about, or <see langword="null"/> for an error with none (Razorpay then leaves the member out).</param>
     /// <returns>The JSON text.</returns>
-    public static string Error(string code = "BAD_REQUEST_ERROR", string reason = "input_validation_failed", string description = LeakMarker)
+    public static string Error(
+        string code = "BAD_REQUEST_ERROR",
+        string reason = "input_validation_failed",
+        string description = LeakMarker,
+        string? field = null)
     {
-        return $$"""{"error":{"code":"{{code}}","description":"{{description}}","reason":"{{reason}}","metadata":{} } }""";
+        var fieldText = field is null ? string.Empty : $$""","field":"{{field}}" """;
+        return $$"""{"error":{"code":"{{code}}","description":"{{description}}","reason":"{{reason}}","metadata":{}{{fieldText}} } }""";
     }
 
     /// <summary>The text inside every error answer that no message may repeat.</summary>
