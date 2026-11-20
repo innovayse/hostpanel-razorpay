@@ -118,16 +118,16 @@ public class RazorpayGetStatusTests
         Assert.Null(status.Currency);
     }
 
-    /// <summary>An id Razorpay says it does not know is declined, whether it answers 404 or a 400 that says so, and the status is read with the account's credentials.</summary>
+    /// <summary>An id Razorpay says it does not know is declined, whether it answers 404 or a 400 that names the <c>id</c> field, and the status is read with the account's credentials.</summary>
     /// <param name="httpStatus">The HTTP status Razorpay answers for an unknown id.</param>
-    /// <param name="description">The description in the error.</param>
+    /// <param name="field">The field the error names, or <see langword="null"/> for none.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Theory]
-    [InlineData(HttpStatusCode.BadRequest, "The id provided does not exist")]
-    [InlineData(HttpStatusCode.NotFound, "The requested URL was not found on the server")]
-    public async Task GetStatusAsync_AnUnknownLinkIsDeclined(HttpStatusCode httpStatus, string description)
+    [InlineData(HttpStatusCode.BadRequest, "id")]
+    [InlineData(HttpStatusCode.NotFound, null)]
+    public async Task GetStatusAsync_AnUnknownLinkIsDeclined(HttpStatusCode httpStatus, string? field)
     {
-        var harness = HarnessWith(httpStatus, RazorpaySamples.Error(description: description));
+        var harness = HarnessWith(httpStatus, RazorpaySamples.Error(field: field));
 
         var status = await harness.Gateway.GetStatusAsync(RazorpaySamples.LinkId, CancellationToken.None);
 
@@ -135,12 +135,22 @@ public class RazorpayGetStatusTests
         Assert.NotNull(harness.Handler.Requests.Single().Headers["Authorization"]);
     }
 
-    /// <summary>Any other 400 is not a decline: it is raised so the host asks again, since the link may well exist.</summary>
+    /// <summary>
+    /// Any other 400 is not a decline: it is raised so the host asks again, since the link may well exist. The free text is
+    /// never read, so a description that says the id does not exist decides nothing, and neither does another code or field.
+    /// </summary>
+    /// <param name="code">The error code.</param>
+    /// <param name="field">The field the error names, or <see langword="null"/> for none.</param>
+    /// <param name="description">The free text description.</param>
     /// <returns>A task that completes when the assertions have run.</returns>
-    [Fact]
-    public async Task GetStatusAsync_AnotherBadRequestIsRaised()
+    [Theory]
+    [InlineData("BAD_REQUEST_ERROR", null, "Authentication failed")]
+    [InlineData("BAD_REQUEST_ERROR", null, "The id provided does not exist")]
+    [InlineData("BAD_REQUEST_ERROR", "amount", "The id provided does not exist")]
+    [InlineData("GATEWAY_ERROR", "id", "Authentication failed")]
+    public async Task GetStatusAsync_AnotherBadRequestIsRaised(string code, string? field, string description)
     {
-        var harness = HarnessWith(HttpStatusCode.BadRequest, RazorpaySamples.Error(description: "Authentication failed"));
+        var harness = HarnessWith(HttpStatusCode.BadRequest, RazorpaySamples.Error(code: code, description: description, field: field));
 
         var failure = await Assert.ThrowsAsync<RazorpayApiException>(() => harness.Gateway.GetStatusAsync(RazorpaySamples.LinkId, CancellationToken.None));
 

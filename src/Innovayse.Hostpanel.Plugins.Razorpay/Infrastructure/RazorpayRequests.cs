@@ -17,14 +17,18 @@ internal static class RazorpayRequests
     private const int MaxDescriptionLength = 2048;
 
     /// <summary>
-    /// Builds the create-payment-link body: one full-amount link that cannot be paid in parts, with no reminders, and the
-    /// payer returned to the host's URL after paying (the host reads the outcome from the status, not from the URL).
+    /// Builds the create-payment-link body: one full-amount link that cannot be paid in parts, with no reminders, that stops
+    /// being payable at <paramref name="expiresAt"/>, and the payer returned to the host's URL after paying (the host reads
+    /// the outcome from the status, not from the URL). The payer's e-mail address, when the host knows one, prefills the
+    /// customer on the hosted page; Razorpay sends the customer nothing, because <c>notify</c> is not set.
     /// </summary>
     /// <param name="instruction">The host's payment instruction.</param>
     /// <param name="currency">The currency of the amount; its minor units are Razorpay's, so the amount is passed as it is.</param>
     /// <param name="referenceId">The reference tagged to the link.</param>
+    /// <param name="expiresAt">The moment the link stops being payable; Razorpay takes it as a Unix timestamp in seconds.</param>
     /// <returns>The JSON body.</returns>
-    public static string CreatePaymentLink(PaymentInstruction instruction, RazorpayCurrency currency, string referenceId)
+    public static string CreatePaymentLink(
+        PaymentInstruction instruction, RazorpayCurrency currency, string referenceId, DateTimeOffset expiresAt)
     {
         var body = new JsonObject
         {
@@ -32,6 +36,7 @@ internal static class RazorpayRequests
             ["currency"] = currency.Alpha,
             ["accept_partial"] = false,
             ["reference_id"] = referenceId,
+            ["expire_by"] = expiresAt.ToUnixTimeSeconds(),
             ["callback_url"] = instruction.ReturnUrl,
             ["callback_method"] = CallbackMethod,
             ["reminder_enable"] = false,
@@ -39,6 +44,11 @@ internal static class RazorpayRequests
         if (!string.IsNullOrWhiteSpace(instruction.Description))
         {
             body["description"] = Truncate(instruction.Description, MaxDescriptionLength);
+        }
+
+        if (!string.IsNullOrWhiteSpace(instruction.PayerEmail))
+        {
+            body["customer"] = new JsonObject { ["email"] = instruction.PayerEmail };
         }
 
         return body.ToJsonString();

@@ -15,13 +15,28 @@ public class RazorpayCurrenciesTests
         Assert.Null(RazorpayCurrencies.FromAlpha(null));
     }
 
-    /// <summary>Alphabetic and numeric codes are unique and well formed.</summary>
-    [Fact]
-    public void All_HasUniqueWellFormedCodes()
+    /// <summary>Every currency the plugin offers is found by its alphabetic code and answers its ISO numeric code.</summary>
+    /// <param name="alpha">The alphabetic code.</param>
+    /// <param name="numeric">The ISO 4217 numeric code.</param>
+    [Theory]
+    [InlineData("AED", "784")]
+    [InlineData("AUD", "036")]
+    [InlineData("CAD", "124")]
+    [InlineData("CHF", "756")]
+    [InlineData("EUR", "978")]
+    [InlineData("GBP", "826")]
+    [InlineData("HKD", "344")]
+    [InlineData("INR", "356")]
+    [InlineData("MYR", "458")]
+    [InlineData("NZD", "554")]
+    [InlineData("SGD", "702")]
+    [InlineData("USD", "840")]
+    public void FromAlpha_AnswersTheIsoNumericCodeOfEveryOfferedCurrency(string alpha, string numeric)
     {
-        Assert.Equal(RazorpayCurrencies.All.Count, RazorpayCurrencies.All.Select(c => c.Alpha).Distinct().Count());
-        Assert.Equal(RazorpayCurrencies.All.Count, RazorpayCurrencies.All.Select(c => c.Numeric).Distinct().Count());
-        Assert.All(RazorpayCurrencies.All, c => Assert.Matches("^[A-Z]{3}$", c.Alpha));
-        Assert.All(RazorpayCurrencies.All, c => Assert.Matches("^[0-9]{3}$", c.Numeric));
+        var currency = RazorpayCurrencies.FromAlpha(alpha);
+
+        Assert.NotNull(currency);
+        Assert.Equal(alpha, currency.Alpha);
+        Assert.Equal(numeric, currency.Numeric);
     }
 }
