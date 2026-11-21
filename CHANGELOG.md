@@ -6,6 +6,12 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0]
+
+### Changed
+
+- Built on `Hostpanel.Sdk` 3.11.0. `minHostVersion` is unchanged. Nothing else in the plugin changes: it passes amounts through as the host's minor units for two decimal currencies, so it has no conversion of its own to replace, and it really implements the refund overload without a refund id, so that stays.
+
 ## [1.1.0] - 2026-11-20
 
 ### Added
