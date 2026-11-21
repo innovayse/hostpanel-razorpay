@@ -14,6 +14,17 @@ public class RazorpayWireTests
         Assert.Equal(RazorpayPaymentLinkStatus.Paid, RazorpayWire.Parse("PAID", RazorpayPaymentLinkStatus.Unknown));
     }
 
+    /// <summary>An event name with a dot reads like an underscored word: the dot only separates the words.</summary>
+    [Fact]
+    public void Parse_ReadsAnEventNameWithDots()
+    {
+        const RazorpayWebhookEventType unknown = RazorpayWebhookEventType.Unknown;
+
+        Assert.Equal(RazorpayWebhookEventType.PaymentLinkPaid, RazorpayWire.Parse("payment_link.paid", unknown));
+        Assert.Equal(RazorpayWebhookEventType.PaymentLinkCancelled, RazorpayWire.Parse("payment_link.cancelled", unknown));
+        Assert.Equal(unknown, RazorpayWire.Parse("refund.processed", unknown));
+    }
+
     /// <summary>
     /// A comma separated list, a number or surrounding spaces are not read as a combination of members: <c>Created,Paid</c>
     /// would add up to the value of <c>Cancelled</c>, and a status must never turn into another one that way.

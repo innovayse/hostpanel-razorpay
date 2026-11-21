@@ -6,6 +6,19 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0]
+
+### Added
+
+- A refund goes straight to the payment the host names in the refund instruction's transaction id, without reading the payment link first. A record with no transaction id still reads the link, so an older payment refunds as before.
+- The payer's name and phone number, when the host knows them, prefill the customer of the payment link next to the e-mail address. The phone number is sent only as a plus and digits of the length Razorpay documents; any other shape is left out.
+- An optional webhook. The new `Webhook secret` setting, the `endpoints` capability and the callback route `/webhook` let Razorpay tell the host about `payment_link.paid`, `payment_link.expired` and `payment_link.cancelled`. The signature is checked on the raw body, every call is refused while no secret is set, and a verified event only asks the host to read the payment link, so nothing is settled from the webhook itself. Polling still settles payments without it.
+
+### Changed
+
+- `minHostVersion` is 0.8.0, because the plugin now reads members added in `Hostpanel.Sdk` 3.11.0.
+- The README lists the instruction fields a payment link has no place for and so are not used.
+
 ## [1.2.0]
 
 ### Changed

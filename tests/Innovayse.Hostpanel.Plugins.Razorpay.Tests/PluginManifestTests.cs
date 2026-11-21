@@ -42,19 +42,34 @@ public class PluginManifestTests
     }
 
     /// <summary>
-    /// The manifest declares no routes and no capabilities, and the gateway implements no endpoint interface: the SDK gives a
-    /// callback no way to settle a payment, so settlement is the host's polling of the status.
+    /// The manifest declares the endpoints capability and one callback route, the webhook, with no permission and no
+    /// streaming, and the gateway implements the endpoint interface the capability promises. It declares no client or admin
+    /// route.
     /// </summary>
     [Fact]
-    public void Manifest_DeclaresNoRoutesAndNoCapabilities()
+    public void Manifest_DeclaresTheWebhookCallbackAndTheEndpointsCapability()
     {
         var manifest = Load();
 
-        Assert.Empty(manifest.Capabilities);
-        Assert.Empty(manifest.Api.Callbacks);
+        Assert.Equal(new[] { PluginCapabilities.Endpoints }, manifest.Capabilities);
+        var route = Assert.Single(manifest.Api.Callbacks);
+        Assert.Equal(PluginRouteMethod.Post, route.Method);
+        Assert.Equal("/webhook", route.Path);
+        Assert.Null(route.Permission);
+        Assert.False(route.Streaming);
         Assert.Empty(manifest.Api.Client);
         Assert.Empty(manifest.Api.Admin);
-        Assert.False(typeof(IPluginEndpoints).IsAssignableFrom(typeof(RazorpayPaymentGateway)));
+        Assert.True(typeof(IPluginEndpoints).IsAssignableFrom(typeof(RazorpayPaymentGateway)));
+    }
+
+    /// <summary>
+    /// The gateway reads members added in SDK 3.11.0, which a host built on an older SDK lacks, so the manifest asks for a host
+    /// that has them.
+    /// </summary>
+    [Fact]
+    public void Manifest_RequiresAHostThatHasTheSdkThreeElevenMembers()
+    {
+        Assert.True(Version.Parse(Load().MinHostVersion!) >= new Version(0, 8, 0));
     }
 
     /// <summary>The gateway cancels an unpaid payment link on request; the cancel contract needs no manifest capability.</summary>
@@ -94,7 +109,7 @@ public class PluginManifestTests
         Assert.Equal(Version.Parse(Load().Version), new Version(assemblyVersion.Major, assemblyVersion.Minor, assemblyVersion.Build));
     }
 
-    /// <summary>The settings are typed: the key id is text, the key secret is a secret, only the key pair is required, and the currency is a select defaulting to rupees.</summary>
+    /// <summary>The settings are typed: the key id is text, the key secrets are secrets, only the key pair is required, and the currency is a select defaulting to rupees.</summary>
     [Fact]
     public void Manifest_DeclaresTypedSettings()
     {
@@ -106,6 +121,8 @@ public class PluginManifestTests
         Assert.True(settings[RazorpayConfigKeys.KeySecret].Required);
         Assert.Equal(PluginSettingType.Select, settings[RazorpayConfigKeys.Currency].Type);
         Assert.Equal("INR", settings[RazorpayConfigKeys.Currency].Default);
+        Assert.Equal(PluginSettingType.Secret, settings[RazorpayConfigKeys.WebhookSecret].Type);
+        Assert.False(settings[RazorpayConfigKeys.WebhookSecret].Required);
     }
 
     /// <summary>Every setting key the code reads is declared, and nothing is declared that the code ignores.</summary>
@@ -118,6 +135,7 @@ public class PluginManifestTests
             RazorpayConfigKeys.KeyId,
             RazorpayConfigKeys.KeySecret,
             RazorpayConfigKeys.Currency,
+            RazorpayConfigKeys.WebhookSecret,
         }.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 
         Assert.Equal(read, declared);
