@@ -32,7 +32,7 @@ public class RazorpayWebhookEndpointTests
     {
         return $$"""
             {"entity":"event","event":"{{eventName}}",
-            "payload":{"payment_link":{"entity":{"id":"{{RazorpaySamples.LinkId}}","status":"paid"}}}}
+            "payload":{"payment_link":{"entity":{"id":"{{RazorpaySamples.LinkId}}","status":"paid"} } } }
             """;
     }
 
