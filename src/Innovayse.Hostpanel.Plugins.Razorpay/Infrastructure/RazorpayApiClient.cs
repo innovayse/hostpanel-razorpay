@@ -40,9 +40,6 @@ internal sealed class RazorpayApiClient : IRazorpayApi
     /// <summary>The longest the headers, and then the body, of one call may take before it fails.</summary>
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
-    /// <summary>How the JSON answers of Razorpay are read: property names are given on the wire records.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
-
     /// <summary>HTTP client used for every call to Razorpay.</summary>
     private readonly HttpClient _http;
 
@@ -176,7 +173,7 @@ internal sealed class RazorpayApiClient : IRazorpayApi
         var isUnknownId = httpStatus == NotFoundStatus;
         try
         {
-            var error = JsonSerializer.Deserialize<RazorpayErrorWire>(text, JsonOptions)?.Error;
+            var error = JsonSerializer.Deserialize<RazorpayErrorWire>(text, RazorpayJson.Options)?.Error;
             code = error?.Code;
             reason = error?.Reason;
             isUnknownId |= httpStatus == BadRequestStatus
@@ -208,7 +205,7 @@ internal sealed class RazorpayApiClient : IRazorpayApi
     {
         try
         {
-            return JsonSerializer.Deserialize<T>(text, JsonOptions)
+            return JsonSerializer.Deserialize<T>(text, RazorpayJson.Options)
                 ?? throw new RazorpayApiException(operation, RazorpayApiException.TransportFailure, null, null);
         }
         catch (JsonException ex)

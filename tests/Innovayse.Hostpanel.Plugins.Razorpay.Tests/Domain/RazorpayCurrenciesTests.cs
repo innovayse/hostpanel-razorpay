@@ -1,3 +1,4 @@
+using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.Razorpay.Domain;
 
 namespace Innovayse.Hostpanel.Plugins.Razorpay.Tests.Domain;
@@ -13,6 +14,33 @@ public class RazorpayCurrenciesTests
         Assert.Equal("840", RazorpayCurrencies.FromAlpha("USD")?.Numeric);
         Assert.Null(RazorpayCurrencies.FromAlpha("XXX"));
         Assert.Null(RazorpayCurrencies.FromAlpha(null));
+    }
+
+    /// <summary>
+    /// Every offered currency has two decimals in the SDK table, by its alphabetic and by its numeric code, so the amount in
+    /// minor units goes to Razorpay unchanged and the plugin needs no conversion of its own.
+    /// </summary>
+    /// <param name="alpha">The alphabetic code.</param>
+    [Theory]
+    [InlineData("AED")]
+    [InlineData("AUD")]
+    [InlineData("CAD")]
+    [InlineData("CHF")]
+    [InlineData("EUR")]
+    [InlineData("GBP")]
+    [InlineData("HKD")]
+    [InlineData("INR")]
+    [InlineData("MYR")]
+    [InlineData("NZD")]
+    [InlineData("SGD")]
+    [InlineData("USD")]
+    public void EveryOfferedCurrency_HasTwoMinorUnitDigits(string alpha)
+    {
+        var currency = RazorpayCurrencies.FromAlpha(alpha);
+
+        Assert.NotNull(currency);
+        Assert.Equal(2, PluginMoney.GetMinorUnitDigits(alpha));
+        Assert.Equal(2, PluginMoney.GetMinorUnitDigits(currency.Numeric));
     }
 
     /// <summary>Every currency the plugin offers is found by its alphabetic code and answers its ISO numeric code.</summary>

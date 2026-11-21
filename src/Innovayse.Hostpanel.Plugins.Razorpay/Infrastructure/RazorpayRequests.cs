@@ -17,10 +17,11 @@ internal static class RazorpayRequests
     private const int MaxDescriptionLength = 2048;
 
     /// <summary>
-    /// Builds the create-payment-link body: one full-amount link that cannot be paid in parts, with no reminders, that stops
-    /// being payable at <paramref name="expiresAt"/>, and the payer returned to the host's URL after paying (the host reads
-    /// the outcome from the status, not from the URL). The payer's e-mail address, when the host knows one, prefills the
-    /// customer on the hosted page; Razorpay sends the customer nothing, because <c>notify</c> is not set.
+    /// Builds the create-payment-link body: one full-amount link that cannot be paid in parts, with no reminders, that
+    /// stops being payable at <paramref name="expiresAt"/>, and the payer returned to the host's URL after paying (the
+    /// host reads the outcome from the status, not from the URL). The payer's name, e-mail address and phone number,
+    /// whichever the host knows, prefill the customer on the hosted page; a phone number Razorpay would refuse is left
+    /// out. Razorpay sends the customer nothing, because <c>notify</c> is not set.
     /// </summary>
     /// <param name="instruction">The host's payment instruction.</param>
     /// <param name="currency">The currency of the amount; its minor units are Razorpay's, so the amount is passed as it is.</param>
@@ -46,12 +47,38 @@ internal static class RazorpayRequests
             body["description"] = Truncate(instruction.Description, MaxDescriptionLength);
         }
 
-        if (!string.IsNullOrWhiteSpace(instruction.PayerEmail))
+        var customer = Customer(instruction);
+        if (customer.Count > 0)
         {
-            body["customer"] = new JsonObject { ["email"] = instruction.PayerEmail };
+            body["customer"] = customer;
         }
 
         return body.ToJsonString();
+    }
+
+    /// <summary>Builds the <c>customer</c> object from the payer details the host knows.</summary>
+    /// <param name="instruction">The host's payment instruction.</param>
+    /// <returns>The object; empty when the host knows nothing usable about the payer.</returns>
+    private static JsonObject Customer(PaymentInstruction instruction)
+    {
+        var customer = new JsonObject();
+        if (!string.IsNullOrWhiteSpace(instruction.PayerName))
+        {
+            customer["name"] = instruction.PayerName;
+        }
+
+        if (!string.IsNullOrWhiteSpace(instruction.PayerEmail))
+        {
+            customer["email"] = instruction.PayerEmail;
+        }
+
+        var contact = RazorpayPhone.Normalize(instruction.PayerPhone);
+        if (contact is not null)
+        {
+            customer["contact"] = contact;
+        }
+
+        return customer;
     }
 
     /// <summary>Builds the refund body: the amount, and the host's refund id in the notes so a retry can find this refund.</summary>

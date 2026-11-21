@@ -176,6 +176,63 @@ public class RazorpayRefundTests
         Assert.NotEqual(ids[0], ids[1]);
     }
 
+    /// <summary>The payment id the host hands back is refunded directly: the payment link is not read at all.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task RefundAsync_ATransactionIdIsRefundedWithoutReadingTheLink()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Get, RazorpaySamples.RefundsPath, HttpStatusCode.OK, RazorpaySamples.RefundList());
+        harness.Handler.Reply(
+            HttpMethod.Post, RazorpaySamples.RefundPath, HttpStatusCode.OK, RazorpaySamples.Refund("processed", HostRefundId));
+
+        var refundId = await harness.Gateway.RefundAsync(
+            Instruction() with { TransactionId = RazorpaySamples.PaymentId }, CancellationToken.None);
+
+        Assert.Equal(RazorpaySamples.RefundId, refundId);
+        Assert.Equal(0, harness.Handler.Count(HttpMethod.Get, RazorpaySamples.LinkPath));
+        Assert.Equal(1, harness.Handler.Count(HttpMethod.Post, RazorpaySamples.RefundPath));
+    }
+
+    /// <summary>A retry with the transaction id still finds the first refund by the host's refund id.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task RefundAsync_ARetryWithATransactionIdFindsTheFirstRefund()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(
+            HttpMethod.Get,
+            RazorpaySamples.RefundsPath,
+            HttpStatusCode.OK,
+            RazorpaySamples.RefundList(RazorpaySamples.Refund("processed", HostRefundId)));
+
+        var refundId = await harness.Gateway.RefundAsync(
+            Instruction() with { TransactionId = RazorpaySamples.PaymentId }, CancellationToken.None);
+
+        Assert.Equal(RazorpaySamples.RefundId, refundId);
+        Assert.Equal(0, harness.Handler.Count(HttpMethod.Get, RazorpaySamples.LinkPath));
+        Assert.Equal(0, harness.Handler.Count(HttpMethod.Post, RazorpaySamples.RefundPath));
+    }
+
+    /// <summary>An older record or a host with no transaction id, null or blank, reads the link as before.</summary>
+    /// <param name="transactionId">The transaction id the host sent.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task RefundAsync_WithoutATransactionIdTheLinkIsRead(string? transactionId)
+    {
+        var harness = HarnessWith();
+        harness.Handler.Reply(
+            HttpMethod.Post, RazorpaySamples.RefundPath, HttpStatusCode.OK, RazorpaySamples.Refund("processed", HostRefundId));
+
+        await harness.Gateway.RefundAsync(Instruction() with { TransactionId = transactionId }, CancellationToken.None);
+
+        Assert.Equal(1, harness.Handler.Count(HttpMethod.Get, RazorpaySamples.LinkPath));
+        Assert.Equal(1, harness.Handler.Count(HttpMethod.Post, RazorpaySamples.RefundPath));
+    }
+
     /// <summary>A refund of nothing or less is refused before anything is sent.</summary>
     /// <param name="amountMinor">The amount.</param>
     /// <returns>A task that completes when the assertions have run.</returns>

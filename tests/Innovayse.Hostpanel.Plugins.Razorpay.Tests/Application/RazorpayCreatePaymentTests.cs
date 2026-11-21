@@ -132,6 +132,71 @@ public class RazorpayCreatePaymentTests
         Assert.False(body.RootElement.TryGetProperty("customer", out _));
     }
 
+    /// <summary>The payer's name and a phone number Razorpay accepts prefill the customer together with the e-mail
+    /// address.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_PrefillsTheCustomerNameEmailAndPhone()
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(
+            Instruction with
+            {
+                PayerName = "Asha Rao",
+                PayerEmail = "payer@example.com",
+                PayerPhone = "+91 98765-43210",
+            },
+            CancellationToken.None);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
+        var customer = body.RootElement.GetProperty("customer");
+        Assert.Equal("Asha Rao", customer.GetProperty("name").GetString());
+        Assert.Equal("payer@example.com", customer.GetProperty("email").GetString());
+        Assert.Equal("+919876543210", customer.GetProperty("contact").GetString());
+    }
+
+    /// <summary>Each payer detail on its own makes a customer with that member alone.</summary>
+    /// <param name="name">The payer name the host sent.</param>
+    /// <param name="phone">The payer phone the host sent.</param>
+    /// <param name="member">The one member the customer must carry.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData("Asha Rao", null, "name")]
+    [InlineData(null, "+919876543210", "contact")]
+    public async Task CreatePaymentAsync_AloneEachPayerDetailMakesACustomer(string? name, string? phone, string member)
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(
+            Instruction with { PayerName = name, PayerPhone = phone }, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
+        var customer = body.RootElement.GetProperty("customer");
+        Assert.Equal(member, Assert.Single(customer.EnumerateObject()).Name);
+    }
+
+    /// <summary>A phone number Razorpay would refuse is left out, and with nothing else known so is the
+    /// customer.</summary>
+    /// <param name="phone">The phone as the client typed it.</param>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Theory]
+    [InlineData("9876543210")]
+    [InlineData("call me")]
+    [InlineData("+12")]
+    public async Task CreatePaymentAsync_LeavesOutAPhoneRazorpayWouldRefuse(string phone)
+    {
+        var harness = new GatewayHarness();
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(Instruction with { PayerPhone = phone }, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
+        Assert.False(body.RootElement.TryGetProperty("customer", out _));
+    }
+
     /// <summary>A return address that is not https is refused before anything is sent.</summary>
     /// <param name="returnUrl">The return address.</param>
     /// <returns>A task that completes when the assertions have run.</returns>

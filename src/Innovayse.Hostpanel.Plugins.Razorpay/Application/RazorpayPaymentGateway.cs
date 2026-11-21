@@ -1,4 +1,5 @@
 using Hostpanel.Sdk.Base;
+using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Http;
 using Hostpanel.Sdk.Plugins.Payment;
@@ -15,15 +16,22 @@ namespace Innovayse.Hostpanel.Plugins.Razorpay.Application;
 
 /// <summary>
 /// Razorpay payment gateway plugin, published by Innovayse. A payment is a Razorpay payment link the payer pays on
-/// Razorpay's hosted page; the plugin reads the link's state when the host asks for the status after the payer returns, and
-/// refunds the captured payment on request. It declares no callback route: payments settle through the host's polling of the
-/// status. A link stops being payable after <see cref="LinkLifetime"/>, and an unpaid one is cancelled on request through
-/// <see cref="IPaymentCancelPlugin"/>. The payer's e-mail address prefills the hosted page; <see cref="PaymentInstruction.Language"/>
-/// is not used because Razorpay's hosted page has no language parameter, and <see cref="PaymentInstruction.CustomerRef"/> is not
-/// used because this plugin saves no payment method. Configured from the admin Integrations page through the
-/// <c>integration:razorpay:*</c> settings.
+/// Razorpay's hosted page; the plugin reads the link's state when the host asks for the status after the payer returns,
+/// and refunds the captured payment on request. Payments settle through <see cref="GetStatusAsync"/>, which the host
+/// polls and which always reads Razorpay's own state; the optional webhook (<see cref="HandleAsync"/>) only asks the
+/// host to read a link sooner. A link stops being payable after <see cref="LinkLifetime"/>, and an unpaid one is
+/// cancelled on request through <see cref="IPaymentCancelPlugin"/>. The payer's name, e-mail address and phone number
+/// prefill the hosted page. Instruction fields that a payment link has no place for are not used: <see
+/// cref="PaymentInstruction.Language"/> (the hosted page has no language parameter), <see
+/// cref="PaymentInstruction.CustomerRef"/> (no payment method is saved),
+/// <see cref="PaymentInstruction.BillingCountry"/>, <see cref="PaymentInstruction.ClientTaxId"/> and
+/// <see cref="PaymentInstruction.Lines"/> (a payment link takes no billing country, tax id or line items),
+/// <see cref="PaymentInstruction.DueAt"/> (an overdue invoice can still be paid, and the link already lapses after
+/// <see cref="LinkLifetime"/>) and <see cref="PaymentInstruction.CallbackBaseUrl"/> (a payment link has no notification
+/// address of its own; the merchant registers the webhook in the dashboard). Configured from the admin Integrations
+/// page through the <c>integration:razorpay:*</c> settings.
 /// </summary>
-public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPaymentCancelPlugin
+public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPaymentCancelPlugin, IPluginEndpoints
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "razorpay";
@@ -48,6 +56,9 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
 
     /// <summary>The clock the expiry of a new payment link is counted from.</summary>
     private readonly TimeProvider _time;
+
+    /// <summary>Answers the webhook callback.</summary>
+    private readonly RazorpayWebhookEndpoint _webhook;
 
     /// <summary>Guards <see cref="_client"/> and <see cref="_clientOptions"/>, which concurrent calls read and replace.</summary>
     private readonly object _clientGate = new();
@@ -88,6 +99,7 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
         _logger = logger;
         _http = httpClient;
         _time = timeProvider ?? TimeProvider.System;
+        _webhook = new RazorpayWebhookEndpoint(new RazorpayWebhookParser(), logger);
     }
 
     /// <inheritdoc/>
@@ -118,6 +130,16 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
         }
 
         return new PaymentSession(link.Id, link.ShortUrl!);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The one callback route is the Razorpay webhook. It settles nothing: a verified event only asks the host to read
+    /// the payment link, and the host then asks <see cref="GetStatusAsync"/>.
+    /// </remarks>
+    public async Task<PluginReply> HandleAsync(PluginCall call, CancellationToken ct)
+    {
+        return await _webhook.HandleAsync(call, GetConfig(RazorpayConfigKeys.WebhookSecret), ct);
     }
 
     /// <inheritdoc/>
@@ -180,25 +202,30 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
     /// </remarks>
     public async Task<string> RefundAsync(string gatewayOrderId, long amountMinor, CancellationToken ct)
     {
-        return await RefundCoreAsync(gatewayOrderId, amountMinor, RazorpayReferences.NewRefundId(), false, ct);
+        return await RefundCoreAsync(gatewayOrderId, amountMinor, RazorpayReferences.NewRefundId(), null, false, ct);
     }
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Razorpay has no idempotency key for refunds, so the host's <see cref="RefundInstruction.RefundId"/> is stored in the
-    /// refund's notes. A retry after a timeout or a crash first looks the id up among the payment's refunds and answers the
-    /// refund the first attempt made instead of making a second one.
+    /// Razorpay has no idempotency key for refunds, so the host's <see cref="RefundInstruction.RefundId"/> is stored in
+    /// the refund's notes. A retry after a timeout or a crash first looks the id up among the payment's refunds and
+    /// answers the refund the first attempt made instead of making a second one. When the host hands back <see
+    /// cref="RefundInstruction.TransactionId"/>, the payment id this plugin reported as the transaction id, the refund
+    /// goes to that payment and the link is not read.
     /// </remarks>
     public async Task<string> RefundAsync(RefundInstruction instruction, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(instruction);
-        return await RefundCoreAsync(instruction.GatewayOrderId, instruction.AmountMinor, instruction.RefundId, true, ct);
+        return await RefundCoreAsync(
+            instruction.GatewayOrderId, instruction.AmountMinor, instruction.RefundId, instruction.TransactionId, true, ct);
     }
 
     /// <summary>Refunds the captured payment of a paid payment link.</summary>
     /// <param name="gatewayOrderId">The payment link id.</param>
     /// <param name="amountMinor">The amount in minor units.</param>
     /// <param name="hostRefundId">The id stored in the refund's notes.</param>
+    /// <param name="transactionId">The payment id the host hands back, or <see langword="null"/> or blank when it has
+    /// none.</param>
     /// <param name="isRetryable">
     /// Whether the id is the host's stable refund id: an earlier refund under it is then looked up first, and a payment
     /// already refunded in full still counts, so the retry of a refund that took the whole payment finds its refund.
@@ -210,7 +237,12 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
     /// <exception cref="InvalidOperationException">The link has no payment that can be refunded.</exception>
     /// <exception cref="RazorpayApiException">Razorpay refused the refund or could not be reached, or the refund did not happen.</exception>
     private async Task<string> RefundCoreAsync(
-        string gatewayOrderId, long amountMinor, string hostRefundId, bool isRetryable, CancellationToken ct)
+        string gatewayOrderId,
+        long amountMinor,
+        string hostRefundId,
+        string? transactionId,
+        bool isRetryable,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gatewayOrderId);
         if (amountMinor <= 0)
@@ -219,16 +251,11 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
         }
 
         var client = CreateClient();
-        var link = await client.GetPaymentLinkAsync(gatewayOrderId, ct);
-        var payment = RazorpayPaymentLinkStatusMapper.FindRefundablePayment(link, isRetryable);
-        if (payment?.Id is null)
-        {
-            throw new InvalidOperationException("Razorpay: the payment link has no captured payment that can be refunded.");
-        }
+        var paymentId = await ResolvePaymentIdAsync(client, gatewayOrderId, transactionId, isRetryable, ct);
 
         if (isRetryable)
         {
-            var earlier = (await client.ListRefundsAsync(payment.Id, ct)).FirstOrDefault(r =>
+            var earlier = (await client.ListRefundsAsync(paymentId, ct)).FirstOrDefault(r =>
                 r.Id is not null
                 && r.HostRefundId == hostRefundId
                 && RazorpayWire.Parse(r.Status, RazorpayRefundStatus.Unknown) != RazorpayRefundStatus.Failed);
@@ -239,7 +266,7 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
         }
 
         // Razorpay itself refuses a refund beyond what was captured, so a repeated call cannot over-refund the payment.
-        var refund = await client.RefundPaymentAsync(payment.Id, amountMinor, hostRefundId, ct);
+        var refund = await client.RefundPaymentAsync(paymentId, amountMinor, hostRefundId, ct);
         var status = RazorpayWire.Parse(refund.Status, RazorpayRefundStatus.Unknown);
         if (string.IsNullOrEmpty(refund.Id) || status is RazorpayRefundStatus.Failed or RazorpayRefundStatus.Unknown)
         {
@@ -248,6 +275,34 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
         }
 
         return refund.Id;
+    }
+
+    /// <summary>
+    /// Names the payment a refund goes to: the transaction id the host hands back, or, for an older record or a host
+    /// that sends none, the payment found on the link. The host's <c>TransactionId</c> is the payment this plugin
+    /// itself reported when the link was paid, so it is used as the payment id without a second read.
+    /// </summary>
+    /// <param name="client">The Razorpay client.</param>
+    /// <param name="gatewayOrderId">The payment link id.</param>
+    /// <param name="transactionId">The payment id the host hands back, or <see langword="null"/> or blank when it has
+    /// none.</param>
+    /// <param name="includeRefunded">Whether a payment refunded in full counts when the link is read.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The Razorpay payment id.</returns>
+    /// <exception cref="InvalidOperationException">No transaction id was given and the link has no payment that can be
+    /// refunded.</exception>
+    private static async Task<string> ResolvePaymentIdAsync(
+        IRazorpayApi client, string gatewayOrderId, string? transactionId, bool includeRefunded, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(transactionId))
+        {
+            return transactionId.Trim();
+        }
+
+        var link = await client.GetPaymentLinkAsync(gatewayOrderId, ct);
+        return RazorpayPaymentLinkStatusMapper.FindRefundablePayment(link, includeRefunded)?.Id
+            ?? throw new InvalidOperationException(
+                "Razorpay: the payment link has no captured payment that can be refunded.");
     }
 
     /// <summary>
