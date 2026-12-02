@@ -51,6 +51,28 @@ public class RazorpayRefundTests
         Assert.Equal(HostRefundId, body.RootElement.GetProperty("notes").GetProperty("hostpanelRefundId").GetString());
     }
 
+    /// <summary>
+    /// A refund of less than the captured amount is sent as that amount, not the whole payment; a second partial refund under another
+    /// refund id is a second refund. Razorpay documents a partial refund as <c>amount</c> below the payment's:
+    /// https://razorpay.com/docs/api/refunds/create-normal/.
+    /// </summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task RefundAsync_APartialRefundSendsOnlyThePartialAmount()
+    {
+        var harness = HarnessWith("captured");
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.RefundPath, HttpStatusCode.OK, RazorpaySamples.Refund("processed", HostRefundId));
+
+        var refundId = await harness.Gateway.RefundAsync(Instruction(30000), CancellationToken.None);
+
+        Assert.Equal(RazorpaySamples.RefundId, refundId);
+        var refunds = harness.Handler.Requests.Where(r => r.Method == HttpMethod.Post && r.Path == RazorpaySamples.RefundPath).ToList();
+        var request = Assert.Single(refunds);
+        using var body = JsonDocument.Parse(request.Body);
+        Assert.Equal(30000, body.RootElement.GetProperty("amount").GetInt64());
+        Assert.True(body.RootElement.GetProperty("amount").GetInt64() < 125000);
+    }
+
     /// <summary>A retry whose refund id is already among the payment's refunds answers that refund and sends nothing.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]

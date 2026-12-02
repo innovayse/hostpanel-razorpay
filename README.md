@@ -54,6 +54,10 @@ Payments settle through `GetStatusAsync`, which the host polls and which always 
 
 A webhook makes settlement faster and is optional. In the Razorpay dashboard add a webhook that posts to the plugin's callback address, which is the host's plugin callback route for `razorpay` ending in `/webhook`. Choose a webhook secret there, enter the same value in the plugin's `Webhook secret` setting, and activate the events `payment_link.paid`, `payment_link.expired` and `payment_link.cancelled`. The secret is the webhook secret, not the API key secret. The plugin checks the `X-Razorpay-Signature` header (HMAC-SHA256 of the raw body, hex) before it reads anything, and refuses every call while the setting is empty. A webhook never marks anything paid: a verified event only asks the host to read that payment link now, and the host then reads Razorpay's status through `GetStatusAsync`. Every verified event is answered with 200, so Razorpay does not retry it. A host that does not support the request, or ignores it, still settles the payment by its own polling. The plugin needs host 0.8.0 or later.
 
+## Why Payment Links and not the Orders API
+
+The plugin uses Razorpay's [Payment Links API](https://razorpay.com/docs/api/payments/payment-links/) and not the [Orders API](https://razorpay.com/docs/api/orders/). Hostpanel's payment contract is a redirect: the plugin returns an address and the payer pays on a page the vendor hosts. An order from the Orders API is only an amount record; it is paid through Razorpay Checkout, a JavaScript widget that has to run in the merchant's own page and then posts a signature back. A payment link is the hosted page itself, so it fits the redirect without any script in the panel, and the plugin never handles card data. The link also carries `reference_id`, `expire_by` and `callback_url`, and it can be cancelled, which the plugin's cancel and status calls use. Refunds are the same for both: they go to the captured payment id.
+
 ## Refunds and cancelling
 
 The host calls `RefundAsync(RefundInstruction)`. Its `RefundId` is stored in the refund's notes, so a retried refund returns

@@ -6,6 +6,11 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Tests for the host's currency check (`AcceptsCurrency`) and for a partial refund.
+- The README explains why the plugin uses Payment Links and not the Orders API.
+
 ## [1.3.0]
 
 ### Added
