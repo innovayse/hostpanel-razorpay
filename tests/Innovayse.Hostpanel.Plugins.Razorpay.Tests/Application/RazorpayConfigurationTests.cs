@@ -28,6 +28,20 @@ public class RazorpayConfigurationTests
         Assert.Equal("356", new GatewayHarness(With(RazorpayConfigKeys.Currency, null)).Gateway.CurrencyCode);
     }
 
+    /// <summary>The host's currency check accepts only the configured currency's numeric code, through the SDK's default of <see cref="IPaymentPlugin.AcceptsCurrency"/>, which compares with <see cref="IPaymentPlugin.CurrencyCode"/>.</summary>
+    [Fact]
+    public void AcceptsCurrency_AcceptsOnlyTheConfiguredCurrency()
+    {
+        IPaymentPlugin rupees = new GatewayHarness().Gateway;
+        IPaymentPlugin dollars = new GatewayHarness(With(RazorpayConfigKeys.Currency, "USD")).Gateway;
+
+        Assert.True(rupees.AcceptsCurrency("356"));
+        Assert.False(rupees.AcceptsCurrency("840"));
+        Assert.False(rupees.AcceptsCurrency("INR"));
+        Assert.True(dollars.AcceptsCurrency("840"));
+        Assert.False(dollars.AcceptsCurrency("356"));
+    }
+
     /// <summary>A currency the plugin does not charge in is refused instead of guessed.</summary>
     [Fact]
     public void CurrencyCode_RefusesAnUnsupportedCurrency()
