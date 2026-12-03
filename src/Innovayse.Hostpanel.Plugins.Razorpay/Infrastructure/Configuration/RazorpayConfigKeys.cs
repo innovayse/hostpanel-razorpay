@@ -12,6 +12,12 @@ internal static class RazorpayConfigKeys
     /// <summary>The alphabetic ISO 4217 currency the plugin charges in.</summary>
     public const string Currency = "currency";
 
+    /// <summary>
+    /// Further alphabetic ISO 4217 currencies the plugin charges in besides <see cref="Currency"/>, separated by commas; empty
+    /// means the plugin charges in the one currency only.
+    /// </summary>
+    public const string ExtraCurrencies = "extra_currencies";
+
     /// <summary>The secret of the webhook set up in the Razorpay dashboard; empty means the webhook is not used and is
     /// refused.</summary>
     public const string WebhookSecret = "webhook_secret";

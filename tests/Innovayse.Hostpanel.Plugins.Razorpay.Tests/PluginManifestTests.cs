@@ -63,13 +63,23 @@ public class PluginManifestTests
     }
 
     /// <summary>
-    /// The gateway reads members added in SDK 3.11.0, which a host built on an older SDK lacks, so the manifest asks for a host
-    /// that has them.
+    /// The gateway reads members added in SDK 3.19.0 (the payment currency and the refund state), which a host built on an
+    /// older SDK lacks, so the manifest asks for host 0.12.0 and names the SDK package it was built on.
     /// </summary>
     [Fact]
-    public void Manifest_RequiresAHostThatHasTheSdkThreeElevenMembers()
+    public void Manifest_RequiresAHostThatHasTheSdkThreeNineteenMembers()
     {
-        Assert.True(Version.Parse(Load().MinHostVersion!) >= new Version(0, 8, 0));
+        var manifest = Load();
+
+        Assert.True(Version.Parse(manifest.MinHostVersion!) >= new Version(0, 12, 0));
+        Assert.Equal("3.19.0", manifest.SdkPackageVersion);
+    }
+
+    /// <summary>The gateway reports refunds that finish later, so the host asks it where a started refund stands.</summary>
+    [Fact]
+    public void Gateway_IsAPaymentRefundStatePlugin()
+    {
+        Assert.True(typeof(IPaymentRefundStatePlugin).IsAssignableFrom(typeof(RazorpayPaymentGateway)));
     }
 
     /// <summary>The gateway cancels an unpaid payment link on request; the cancel contract needs no manifest capability.</summary>
@@ -121,6 +131,8 @@ public class PluginManifestTests
         Assert.True(settings[RazorpayConfigKeys.KeySecret].Required);
         Assert.Equal(PluginSettingType.Select, settings[RazorpayConfigKeys.Currency].Type);
         Assert.Equal("INR", settings[RazorpayConfigKeys.Currency].Default);
+        Assert.Equal(PluginSettingType.Text, settings[RazorpayConfigKeys.ExtraCurrencies].Type);
+        Assert.False(settings[RazorpayConfigKeys.ExtraCurrencies].Required);
         Assert.Equal(PluginSettingType.Secret, settings[RazorpayConfigKeys.WebhookSecret].Type);
         Assert.False(settings[RazorpayConfigKeys.WebhookSecret].Required);
     }
@@ -135,6 +147,7 @@ public class PluginManifestTests
             RazorpayConfigKeys.KeyId,
             RazorpayConfigKeys.KeySecret,
             RazorpayConfigKeys.Currency,
+            RazorpayConfigKeys.ExtraCurrencies,
             RazorpayConfigKeys.WebhookSecret,
         }.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Innovayse.Hostpanel.Plugins.Razorpay</AssemblyName>
     <RootNamespace>Innovayse.Hostpanel.Plugins.Razorpay</RootNamespace>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <Description>Razorpay payment gateway plugin for Hostpanel: hosted payment links and refunds.</Description>
   </PropertyGroup>
 

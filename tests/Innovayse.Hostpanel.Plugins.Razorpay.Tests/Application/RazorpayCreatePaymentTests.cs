@@ -41,6 +41,47 @@ public class RazorpayCreatePaymentTests
         Assert.False(root.GetProperty("reminder_enable").GetBoolean());
     }
 
+    /// <summary>An instruction in an additional currency creates the link in that currency, not in the default one.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_ChargesTheInstructionsOwnCurrency()
+    {
+        var harness = new GatewayHarness(new Dictionary<string, string?> { ["extra_currencies"] = "USD" });
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(Instruction with { Currency = "840" }, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
+        Assert.Equal("USD", body.RootElement.GetProperty("currency").GetString());
+    }
+
+    /// <summary>A host that sends no currency gets the default one, as before.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_UsesTheDefaultCurrencyWhenTheInstructionHasNone()
+    {
+        var harness = new GatewayHarness(new Dictionary<string, string?> { ["currency"] = "EUR" });
+        harness.Handler.Reply(HttpMethod.Post, RazorpaySamples.LinksPath, HttpStatusCode.OK, RazorpaySamples.Created);
+
+        await harness.Gateway.CreatePaymentAsync(Instruction, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(harness.Handler.Requests.Single().Body);
+        Assert.Equal("EUR", body.RootElement.GetProperty("currency").GetString());
+    }
+
+    /// <summary>An instruction in a currency the plugin is not set up for is refused before anything is sent.</summary>
+    /// <returns>A task that completes when the assertions have run.</returns>
+    [Fact]
+    public async Task CreatePaymentAsync_RefusesACurrencyThatIsNotConfigured()
+    {
+        var harness = new GatewayHarness();
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => harness.Gateway.CreatePaymentAsync(Instruction with { Currency = "840" }, CancellationToken.None));
+
+        Assert.Empty(harness.Handler.Requests);
+    }
+
     /// <summary>The host receives the link id as the gateway order id and the hosted page as the redirect.</summary>
     /// <returns>A task that completes when the assertions have run.</returns>
     [Fact]

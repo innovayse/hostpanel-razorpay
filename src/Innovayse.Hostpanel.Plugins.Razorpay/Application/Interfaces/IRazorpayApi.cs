@@ -34,6 +34,12 @@ internal interface IRazorpayApi
     /// <returns>The refunds, each with the host refund id this plugin stored on it.</returns>
     Task<IReadOnlyList<RazorpayRefund>> ListRefundsAsync(string paymentId, CancellationToken ct);
 
+    /// <summary>Reads one refund, to see whether Razorpay has finished it.</summary>
+    /// <param name="refundId">The Razorpay refund id.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The refund with its current status.</returns>
+    Task<RazorpayRefund> GetRefundAsync(string refundId, CancellationToken ct);
+
     /// <summary>Refunds a payment, fully or partly.</summary>
     /// <param name="paymentId">The Razorpay payment id.</param>
     /// <param name="amountMinor">The amount to refund, in minor units.</param>

@@ -30,6 +30,9 @@ internal static class RazorpaySamples
     /// <summary>The path that lists the refunds of the sample payment.</summary>
     public const string RefundsPath = "/v1/payments/" + PaymentId + "/refunds";
 
+    /// <summary>The path that reads the sample refund.</summary>
+    public const string RefundReadPath = "/v1/refunds/" + RefundId;
+
     /// <summary>A freshly created link, as the create call answers it.</summary>
     public static readonly string Created = Link("created");
 
