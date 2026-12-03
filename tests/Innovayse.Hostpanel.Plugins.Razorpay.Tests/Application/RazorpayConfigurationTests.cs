@@ -42,6 +42,30 @@ public class RazorpayConfigurationTests
         Assert.False(dollars.AcceptsCurrency("356"));
     }
 
+    /// <summary>The additional currencies are accepted next to the default one, and nothing else is.</summary>
+    [Fact]
+    public void AcceptsCurrency_AcceptsTheDefaultAndTheAdditionalCurrencies()
+    {
+        IPaymentPlugin gateway = new GatewayHarness(With(RazorpayConfigKeys.ExtraCurrencies, "USD, eur")).Gateway;
+
+        Assert.True(gateway.AcceptsCurrency("356"));
+        Assert.True(gateway.AcceptsCurrency("840"));
+        Assert.True(gateway.AcceptsCurrency("978"));
+        Assert.False(gateway.AcceptsCurrency("826"));
+        Assert.Equal("356", gateway.CurrencyCode);
+    }
+
+    /// <summary>A code in the additional currencies that the plugin does not charge in is refused, naming the setting.</summary>
+    [Fact]
+    public void AcceptsCurrency_RefusesAnUnsupportedAdditionalCurrency()
+    {
+        IPaymentPlugin gateway = new GatewayHarness(With(RazorpayConfigKeys.ExtraCurrencies, "USD,XXX")).Gateway;
+
+        var failure = Assert.Throws<InvalidOperationException>(() => gateway.AcceptsCurrency("840"));
+
+        Assert.Contains(RazorpayConfigKeys.ExtraCurrencies, failure.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>A currency the plugin does not charge in is refused instead of guessed.</summary>
     [Fact]
     public void CurrencyCode_RefusesAnUnsupportedCurrency()

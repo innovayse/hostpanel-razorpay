@@ -28,10 +28,12 @@ namespace Innovayse.Hostpanel.Plugins.Razorpay.Application;
 /// <see cref="PaymentInstruction.Lines"/> (a payment link takes no billing country, tax id or line items),
 /// <see cref="PaymentInstruction.DueAt"/> (an overdue invoice can still be paid, and the link already lapses after
 /// <see cref="LinkLifetime"/>) and <see cref="PaymentInstruction.CallbackBaseUrl"/> (a payment link has no notification
-/// address of its own; the merchant registers the webhook in the dashboard). Configured from the admin Integrations
-/// page through the <c>integration:razorpay:*</c> settings.
+/// address of its own; the merchant registers the webhook in the dashboard). The plugin charges in the configured
+/// default currency and in any additional ones the operator lists, each invoice in its own currency. A refund can
+/// finish after the call that starts it, which the plugin reports through <see cref="IPaymentRefundStatePlugin"/>.
+/// Configured from the admin Integrations page through the <c>integration:razorpay:*</c> settings.
 /// </summary>
-public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPaymentCancelPlugin, IPluginEndpoints
+public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin, IPaymentCancelPlugin, IPaymentRefundStatePlugin, IPluginEndpoints
 {
     /// <summary>The plugin id as declared in plugin.json.</summary>
     public const string PluginId = "razorpay";
@@ -106,6 +108,13 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
     public string CurrencyCode => ConfiguredCurrency().Numeric;
 
     /// <inheritdoc/>
+    public bool AcceptsCurrency(string currencyNumeric)
+    {
+        return ChargeableCurrencies().Any(c => string.Equals(c.Numeric, currencyNumeric, StringComparison.Ordinal));
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="ArgumentException">The return URL is not an absolute https address, or the instruction names a currency this plugin is not set up to charge in.</exception>
     public async Task<PaymentSession> CreatePaymentAsync(PaymentInstruction instruction, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(instruction);
@@ -118,7 +127,7 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
 
         var link = await CreateClient().CreatePaymentLinkAsync(
             instruction,
-            ConfiguredCurrency(),
+            CurrencyOf(instruction),
             RazorpayReferences.ForOrder(instruction.OrderNumber),
             _time.GetUtcNow() + LinkLifetime,
             ct);
@@ -202,7 +211,8 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
     /// </remarks>
     public async Task<string> RefundAsync(string gatewayOrderId, long amountMinor, CancellationToken ct)
     {
-        return await RefundCoreAsync(gatewayOrderId, amountMinor, RazorpayReferences.NewRefundId(), null, false, ct);
+        return (await RefundCoreAsync(gatewayOrderId, amountMinor, RazorpayReferences.NewRefundId(), null, false, ct)).Id
+            ?? throw new RazorpayApiException("refund payment", RazorpayApiException.TransportFailure, null, null);
     }
 
     /// <inheritdoc/>
@@ -216,8 +226,63 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
     public async Task<string> RefundAsync(RefundInstruction instruction, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(instruction);
-        return await RefundCoreAsync(
+        var refund = await RefundCoreAsync(
             instruction.GatewayOrderId, instruction.AmountMinor, instruction.RefundId, instruction.TransactionId, true, ct);
+        return refund.Id ?? throw new RazorpayApiException("refund payment", RazorpayApiException.TransportFailure, null, null);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The same refund as <see cref="RefundAsync(RefundInstruction, CancellationToken)"/>, retried the same way through the
+    /// host's refund id in the notes. Razorpay accepts a refund as <c>pending</c> and settles it later as <c>processed</c>,
+    /// so the answer says which of the two it is and the host asks <see cref="GetRefundStateAsync"/> until it is
+    /// processed. A refund that failed, or has a status this plugin does not know, is raised, never reported as started.
+    /// </remarks>
+    /// <exception cref="RazorpayApiException">Razorpay refused the refund, could not be reached, or answered a refund that did not happen.</exception>
+    public async Task<PaymentRefundResult> StartRefundAsync(RefundInstruction instruction, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(instruction);
+        var refund = await RefundCoreAsync(
+            instruction.GatewayOrderId, instruction.AmountMinor, instruction.RefundId, instruction.TransactionId, true, ct);
+        var result = ToRefundResult(refund);
+        if (result.State == PaymentRefundState.Failed)
+        {
+            throw new RazorpayApiException("refund payment", RazorpayApiException.TransportFailure, refund.Status, null);
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>Reads <c>GET /v1/refunds/{id}</c> and changes nothing at Razorpay.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="gatewayReference"/> is empty.</exception>
+    /// <exception cref="RazorpayApiException">Razorpay could not be reached, refused the read, or reports a status this plugin does not know, so the state is unknown and the host asks again.</exception>
+    public async Task<PaymentRefundResult> GetRefundStateAsync(
+        RefundInstruction instruction, string gatewayReference, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(instruction);
+        ArgumentException.ThrowIfNullOrWhiteSpace(gatewayReference);
+        return ToRefundResult(await CreateClient().GetRefundAsync(gatewayReference, ct));
+    }
+
+    /// <summary>Maps a Razorpay refund to the state the host holds it in.</summary>
+    /// <param name="refund">The refund as Razorpay reports it.</param>
+    /// <returns>The result: <c>processed</c> is completed, <c>pending</c> is pending and <c>failed</c> is failed.</returns>
+    /// <exception cref="RazorpayApiException">The refund has no id, or a status this plugin does not know, so its state is unknown.</exception>
+    private static PaymentRefundResult ToRefundResult(RazorpayRefund refund)
+    {
+        if (string.IsNullOrEmpty(refund.Id))
+        {
+            throw new RazorpayApiException("read refund", RazorpayApiException.TransportFailure, refund.Status, null);
+        }
+
+        return RazorpayWire.Parse(refund.Status, RazorpayRefundStatus.Unknown) switch
+        {
+            RazorpayRefundStatus.Processed => PaymentRefundResult.Completed(refund.Id),
+            RazorpayRefundStatus.Pending => PaymentRefundResult.Pending(refund.Id),
+            RazorpayRefundStatus.Failed => PaymentRefundResult.Failed(refund.Id),
+            _ => throw new RazorpayApiException("read refund", RazorpayApiException.TransportFailure, refund.Status, null),
+        };
     }
 
     /// <summary>Refunds the captured payment of a paid payment link.</summary>
@@ -231,12 +296,12 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
     /// already refunded in full still counts, so the retry of a refund that took the whole payment finds its refund.
     /// </param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The Razorpay refund id; the same one on a repeat under the same host refund id.</returns>
+    /// <returns>The Razorpay refund, with its status; the same refund on a repeat under the same host refund id.</returns>
     /// <exception cref="ArgumentException"><paramref name="gatewayOrderId"/> is empty.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="amountMinor"/> is not above zero.</exception>
     /// <exception cref="InvalidOperationException">The link has no payment that can be refunded.</exception>
     /// <exception cref="RazorpayApiException">Razorpay refused the refund or could not be reached, or the refund did not happen.</exception>
-    private async Task<string> RefundCoreAsync(
+    private async Task<RazorpayRefund> RefundCoreAsync(
         string gatewayOrderId,
         long amountMinor,
         string hostRefundId,
@@ -261,7 +326,7 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
                 && RazorpayWire.Parse(r.Status, RazorpayRefundStatus.Unknown) != RazorpayRefundStatus.Failed);
             if (earlier?.Id is not null)
             {
-                return earlier.Id;
+                return earlier;
             }
         }
 
@@ -274,7 +339,7 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
             throw new RazorpayApiException("refund payment", RazorpayApiException.TransportFailure, refund.Status, null);
         }
 
-        return refund.Id;
+        return refund;
     }
 
     /// <summary>
@@ -326,6 +391,41 @@ public sealed class RazorpayPaymentGateway : PaymentGatewayBase, IPaymentPlugin,
 
             return _client;
         }
+    }
+
+    /// <summary>Picks the currency a payment link is charged in: the instruction's own, or the default one for a host that sends none.</summary>
+    /// <param name="instruction">The host's payment instruction.</param>
+    /// <returns>The currency.</returns>
+    /// <exception cref="ArgumentException">The instruction names a currency this plugin is not set up to charge in.</exception>
+    private RazorpayCurrency CurrencyOf(PaymentInstruction instruction)
+    {
+        if (instruction.Currency is null)
+        {
+            return ConfiguredCurrency();
+        }
+
+        return ChargeableCurrencies().FirstOrDefault(c => string.Equals(c.Numeric, instruction.Currency, StringComparison.Ordinal))
+            ?? throw new ArgumentException("The payment currency is not one this plugin is set up to charge in.", nameof(instruction));
+    }
+
+    /// <summary>The default currency followed by the additional ones the operator listed, each once.</summary>
+    /// <returns>The currencies the plugin charges in.</returns>
+    /// <exception cref="InvalidOperationException">A setting names a currency this plugin does not charge in.</exception>
+    private IReadOnlyList<RazorpayCurrency> ChargeableCurrencies()
+    {
+        IReadOnlyList<RazorpayCurrency> extra;
+        try
+        {
+            extra = RazorpayCurrencies.ParseList(GetConfig(RazorpayConfigKeys.ExtraCurrencies));
+        }
+        catch (FormatException ex)
+        {
+            throw new InvalidOperationException($"Razorpay: the '{RazorpayConfigKeys.ExtraCurrencies}' setting is invalid. {ex.Message}", ex);
+        }
+
+        var currencies = new List<RazorpayCurrency> { ConfiguredCurrency() };
+        currencies.AddRange(extra.Where(c => !currencies.Contains(c)));
+        return currencies;
     }
 
     /// <summary>Reads the <c>currency</c> setting, defaulting to Indian rupees.</summary>

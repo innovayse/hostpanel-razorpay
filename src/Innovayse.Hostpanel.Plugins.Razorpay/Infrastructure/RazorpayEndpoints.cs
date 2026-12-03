@@ -36,6 +36,14 @@ internal static class RazorpayEndpoints
         return $"/v1/payments/{Uri.EscapeDataString(paymentId)}/refund";
     }
 
+    /// <summary>Gets the path of one refund.</summary>
+    /// <param name="refundId">The refund id; escaped so it can never change the path.</param>
+    /// <returns>The path.</returns>
+    public static string Refund(string refundId)
+    {
+        return $"/v1/refunds/{Uri.EscapeDataString(refundId)}";
+    }
+
     /// <summary>Gets the path that lists the refunds of a payment.</summary>
     /// <param name="paymentId">The payment id; escaped so it can never change the path.</param>
     /// <returns>The path with the page size in its query.</returns>

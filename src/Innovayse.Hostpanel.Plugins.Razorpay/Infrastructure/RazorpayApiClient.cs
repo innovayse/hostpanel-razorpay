@@ -104,6 +104,14 @@ internal sealed class RazorpayApiClient : IRazorpayApi
 
     /// <inheritdoc/>
     /// <exception cref="RazorpayApiException">Razorpay refused the call or could not be reached.</exception>
+    public async Task<RazorpayRefund> GetRefundAsync(string refundId, CancellationToken ct)
+    {
+        var text = await SendAsync(HttpMethod.Get, RazorpayEndpoints.Refund(refundId), "read refund", null, ct);
+        return Read<RazorpayRefundWire>(text, "read refund").ToDomain();
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="RazorpayApiException">Razorpay refused the call or could not be reached.</exception>
     public async Task<RazorpayRefund> RefundPaymentAsync(string paymentId, long amountMinor, string hostRefundId, CancellationToken ct)
     {
         var body = RazorpayRequests.Refund(amountMinor, hostRefundId);

@@ -13,7 +13,7 @@ hosted page; the plugin reads the payment's state, reports it to the host and re
 external plugin: a separate .NET class library that references only the published `Hostpanel.Sdk` package.
 
 - Plugin id: `razorpay`, type `Payment`, manifest version 2.
-- SDK: `Hostpanel.Sdk` **3.11.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.19.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 
@@ -24,7 +24,7 @@ external plugin: a separate .NET class library that references only the publishe
 | Start a payment | `POST /v1/payment_links` | One full-amount link (`accept_partial` false, no reminders) tagged with the order number as `reference_id`, with the host's return address as `callback_url`. The link stops being payable seven days after it is created (`expire_by`); the host opens a new link per attempt. When the host knows the payer's name, e-mail address or phone number they prefill `customer.name`, `customer.email` and `customer.contact`, and nothing is sent to the customer by Razorpay. A phone number is sent only as `+` and digits (spaces, dashes and brackets are removed, 8 to 14 characters in all, which is Razorpay's documented length for `contact`); a number without a leading plus, or one of another shape, is left out rather than guessed or risked as a refused link. Razorpay's documentation says a customer needs a name; if your account enforces that, a payer the host knows no name for may be refused. The instruction fields a payment link has no place for are not used: the payment language (the hosted page has no language parameter), the saved customer reference (the plugin saves no payment method), the billing country, the client tax id and the invoice lines (a payment link takes no billing country, tax id or line items, and a tax id in `notes` would not give a tax invoice), the due date (an overdue invoice can still be paid, and the link already lapses seven days after it is created) and the callback base address (a payment link has no notification address of its own). The payer is redirected to the link's `short_url`. Only a `razorpay.com` or `rzp.io` address is ever returned to the host. The return address must be an absolute `https` address. Razorpay has no idempotency key for creating a link; the host makes a new order number per attempt. An order number longer than Razorpay's 40 character reference limit is replaced by the start of its SHA-256 digest, never cut. |
 | Read the status | `GET /v1/payment_links/{id}` | Pending until the link is paid. A `paid` link with a `captured` payment is `Paid` with the payment id as transaction id and the payment's amount and currency, which the host compares with the invoice. `expired` and `cancelled` links are declined. |
 | Cancel | `GET /v1/payment_links/{id}`, then `POST /v1/payment_links/{id}/cancel` | `IPaymentCancelPlugin`. The link is read first: a `created` link is cancelled, a `cancelled` or `expired` one answers already cancelled, and a link that holds a payment (`paid`, `partially_paid`) or has an unknown status answers not cancellable, with nothing sent. A cancel that Razorpay refuses (for example a link paid in between) is raised so the host asks again. |
-| Refund | `GET` link, `GET /v1/payments/{id}/refunds`, then `POST /v1/payments/{id}/refund` | Full or partial. Razorpay has no idempotency key for refunds, so the host's refund id is stored in the refund's `notes` (`hostpanelRefundId`). A retry first looks that id up among the payment's refunds and answers the first refund instead of making a second one. When the host hands back the transaction id the plugin reported (the Razorpay payment id), the refund goes straight to that payment and the link is not read; an older record with no transaction id reads the link as before. A `failed` or unknown refund is raised, never reported as done. A `pending` refund is accepted. |
+| Refund | `GET` link, `GET /v1/payments/{id}/refunds`, then `POST /v1/payments/{id}/refund` | `IPaymentRefundStatePlugin`: the start answers completed for a `processed` refund and pending for a `pending` one, and the host reads `GET /v1/refunds/{id}` until it is processed or failed. Full or partial. Razorpay has no idempotency key for refunds, so the host's refund id is stored in the refund's `notes` (`hostpanelRefundId`). A retry first looks that id up among the payment's refunds and answers the first refund instead of making a second one. When the host hands back the transaction id the plugin reported (the Razorpay payment id), the refund goes straight to that payment and the link is not read; an older record with no transaction id reads the link as before. A `failed` or unknown refund is raised, never reported as done. A `pending` refund is accepted. |
 
 Status mapping: link `paid` with a captured payment is paid; `created`, `partially_paid` and every unknown status are
 pending; `expired` and `cancelled` are declined. A paid link whose payment was refunded in full is pending, not declined:
@@ -44,7 +44,8 @@ Configured on the Integrations page after installing the plugin.
 |---|---|---|---|
 | `key_id` | text | yes | Key id from the Razorpay dashboard. An id starting with `rzp_test_` uses test mode, `rzp_live_` uses live mode: Razorpay has one API host, and the key picks the mode. |
 | `key_secret` | secret | yes | Secret of the same key pair. Stored encrypted by the host and never logged. |
-| `currency` | select (12 currencies) | yes | The one currency the plugin charges in, default `INR`. The host offers Razorpay only for invoices in this currency. |
+| `currency` | select (12 currencies) | yes | The default currency the plugin charges in, default `INR`. |
+| `extra_currencies` | text | no | Further currencies, three letter codes separated by commas, for example `USD,EUR`. The host offers Razorpay for an invoice in the default or in any listed currency, and each link is created in the invoice's own currency. A code the plugin does not charge in is refused. Every currency used must be enabled on the Razorpay account. |
 
 Use test keys while testing and live keys in production; Razorpay issues separate keys for each.
 
@@ -52,7 +53,16 @@ Use test keys while testing and live keys in production; Razorpay issues separat
 
 Payments settle through `GetStatusAsync`, which the host polls and which always reads Razorpay's own state, so the plugin works with nothing added in the Razorpay dashboard.
 
-A webhook makes settlement faster and is optional. In the Razorpay dashboard add a webhook that posts to the plugin's callback address, which is the host's plugin callback route for `razorpay` ending in `/webhook`. Choose a webhook secret there, enter the same value in the plugin's `Webhook secret` setting, and activate the events `payment_link.paid`, `payment_link.expired` and `payment_link.cancelled`. The secret is the webhook secret, not the API key secret. The plugin checks the `X-Razorpay-Signature` header (HMAC-SHA256 of the raw body, hex) before it reads anything, and refuses every call while the setting is empty. A webhook never marks anything paid: a verified event only asks the host to read that payment link now, and the host then reads Razorpay's status through `GetStatusAsync`. Every verified event is answered with 200, so Razorpay does not retry it. A host that does not support the request, or ignores it, still settles the payment by its own polling. The plugin needs host 0.8.0 or later.
+A webhook makes settlement faster and is optional. In the Razorpay dashboard add a webhook that posts to the plugin's callback address, which is the host's plugin callback route for `razorpay` ending in `/webhook`. Choose a webhook secret there, enter the same value in the plugin's `Webhook secret` setting, and activate the events `payment_link.paid`, `payment_link.expired` and `payment_link.cancelled`. The secret is the webhook secret, not the API key secret. The plugin checks the `X-Razorpay-Signature` header (HMAC-SHA256 of the raw body, hex) before it reads anything, and refuses every call while the setting is empty. A webhook never marks anything paid: a verified event only asks the host to read that payment link now, and the host then reads Razorpay's status through `GetStatusAsync`. Every verified event is answered with 200, so Razorpay does not retry it. A host that does not support the request, or ignores it, still settles the payment by its own polling. The plugin needs host 0.12.0 or later.
+
+## What the plugin does not do, and why
+
+- **Capture of `authorized` payments.** Razorpay documents that the `payments` array of a payment link lists captured payments only, so a payment that is merely authorized cannot be seen on the link and the plugin cannot know which payment to capture. Keep automatic capture on, as described below.
+- **Saved cards and UPI Autopay.** Razorpay needs the payer's e-mail address and phone number on the registration link and on every recurring debit, with a maximum amount, a frequency and an expiry, and a debit follows a pre-debit notification. The stored credential contract of `Hostpanel.Sdk` 3.19.0 gives the plugin neither a phone number nor those mandate terms, so the plugin does not implement it.
+- **GST invoice data.** The host owns the invoice and its tax data; a payment link has no tax or line item fields, and a second invoice on Razorpay would duplicate it.
+- **Return-address signature.** The payer's return is only a hint and the status is read from Razorpay, so verifying the signed return parameters would save no call and adds no safety.
+- **UPI-only links (`upi_link`).** That flag makes a link payable by UPI alone, which would take card, netbanking and wallet away from the payer.
+- **Webhook events `payment.captured` and `refund.processed`.** `payment_link.paid` already asks the host to read the link, and a refund is followed through `GetRefundStateAsync`.
 
 ## Why Payment Links and not the Orders API
 
@@ -162,9 +172,10 @@ A signature does not block a downgrade: to revoke a bad release, remove its publ
 The behaviour below follows Razorpay's published REST documentation and has been tested only against canned answers. Confirm it
 with test keys before going live:
 
-- The create answer carries a `short_url` on a `razorpay.com` or `rzp.io` host.
+- The create answer carries a `short_url` on a `razorpay.com` or `rzp.io` host. (Razorpay's documentation lists `short_url` but not its host.)
 - A fetched payment link lists its payments in `payments`, each with `payment_id`, `status` and `amount`, and a captured
-  payment there has the status `captured`.
+  payment there has the status `captured`. (Razorpay's documentation lists `payment_id`, `plink_id`, `status`, `amount`, `method` and says the array holds captured payments only; the sample answers in the tests have that shape.)
+- A refund read by `GET /v1/refunds/{id}` reports `pending`, `processed` or `failed`.
 - Razorpay answers `404`, or `400` with the error code `BAD_REQUEST_ERROR` and the field `id`, when a payment link id is not known.
 - A link created with `expire_by` seven days ahead is accepted, lapses at that time and is then reported as `expired`.
 - `POST /v1/payment_links/{id}/cancel` on an unpaid link answers the link with the status `cancelled`, and refuses a link that was paid in between.

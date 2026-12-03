@@ -6,6 +6,18 @@ All notable changes to this plugin are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0]
+
+### Added
+
+- More than one currency per install. The new `Additional currencies` setting (`extra_currencies`, three letter codes separated by commas) lists further currencies besides the default one. The plugin accepts an invoice in any of them, and each payment link is created in the currency of its own invoice (`PaymentInstruction.Currency`, `Hostpanel.Sdk` 3.19.0). A host that sends no currency still gets the default one.
+- `IPaymentRefundStatePlugin`: a refund Razorpay accepts as `pending` is reported as pending and read again through `GET /v1/refunds/{id}` until it is `processed` or `failed`. A retry under the same refund id still returns the first refund.
+
+### Changed
+
+- Built on `Hostpanel.Sdk` 3.19.0 (`sdkPackageVersion` 3.19.0). `minHostVersion` is 0.12.0.
+- The README lists what the plugin does not do and why: capture of authorized payments (the link lists captured payments only), saved cards and UPI Autopay (the SDK stored credential contract carries no payer phone number or mandate terms), GST invoice data, a return-address signature check, UPI-only links and extra webhook events.
+
 ### Added
 
 - Tests for the host's currency check (`AcceptsCurrency`) and for a partial refund.
